@@ -114,6 +114,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
     files) brings it to about 7k files / 125 MB. Both are under the 1 GB Pages limit.
   - **Actual first build** (§4.1 floor, 150-file cap, step A13): 52 bands, **6,505 files, 168 MB**,
     1,299,556 puzzles. Bands 550–2399 hit the cap; the edges have 24–136 files.
+  - **With proportional budgets** (average 150, cap 300, minimum 20, step A16; dry run): **7,800 files, 201 MB**,
+    1,560,000 puzzles. Dense bands get up to 300 files, the edges 20–46.
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
   from a different band anyway.
@@ -568,10 +570,29 @@ its tests passing. The sections referenced hold the details.
         (150 files); `600–649`: 94.4–96.8; `2800–2849`: 88.6–89.9. Rating SD per file 13.2–15.6 everywhere.
         The rerun wrote 0 files, nothing to commit. `repository/` (still the rank-ordered A13 build) is untouched;
         A18 rebuilds it. A dry run there is still a data no-op (only `README.md` differs, from A14).
-- [ ] **A16. Files per band as an average.** Replace the 150 hard cap with: a target average of about 150 files
+- [x] **A16. Files per band as an average.** Replace the 150 hard cap with: a target average of about 150 files
       per band (config), allocated in proportion to each band's eligible supply (puzzles passing its floor).
       Re-normalize after clamping to the minimum of about 20 and the **hard cap of 300**. A published band's budget only grows;
       it never forces removals. Tests for the allocation (proportional, clamped, about the right total).
+      - Done in `74dfdfd`: `Config` gained `avgFilesPerBand` (150); `maxFilesPerBand` is now the hard cap (300) and
+        `minFilesPerBand` stays 20 (requires min ≤ avg ≤ max). `FileBudget.allocate(supply, publishedFiles, config)` gives
+        each band `k × supply` files, clamped per band, with one common `k` solved by bisection so the clamped shares add
+        up to `bands × 150` again; rounding is largest-remainder (ties to the lower band), so the total is exact unless
+        every band sits at a bound. Deterministic (pure doubles).
+      - Clamps: upper = min(300, what the supply can fill, `ceil(supply / 200)`), lower = min(20, upper). The supply
+        limit is an addition to the plan: files a thin band can't fill go to the others instead of being lost. A published
+        band's current file count raises both bounds ("only grows"), even past 300; if the lower bounds alone exceed the
+        total, every band gets its lower bound. There's no stored budget: the current file count is the floor, so a band
+        whose supply shrinks keeps (and refills) its files but gets no new ones.
+      - Supply = the band's `counts` at its chosen floor level (puzzles rated inside it passing that floor, published ones
+        included). `Planner.finish` computes all budgets before filling; candidate heaps still hold up to the hard cap
+        (300 × 200) per level. `BandSummary` gained `budgetFiles`, shown as a `budget` column in the band table.
+      - Tests: `FileBudgetTest` (proportional 75/150/225, equal supply → 150 each, cap + minimum + re-normalized total,
+        supply limit, a 52-band bell shape totals exactly 7,800 and is monotone in supply, published budgets only grow,
+        lower bounds over the total, determinism, config validation) and `PlannerTest.budgetsFollowSupply`.
+      - Checked on the real CSV (first build, dry run in a scratch git repo, about 13 s): 52 bands, **7,800 files,
+        1,560,000 puzzles, 201 MB**. Budgets 20–300: `950–999`, `1100–1199` hit 300; 1300–1649 have 278–299; 15 edge
+        bands get the minimum or a little more (20–46). `repository/` untouched; A18 rebuilds it.
 - [ ] **A17. CSV rebuild only when older.** `Decompressor` rebuilds the CSV only if it is missing or its mtime is
       **older** than the `.zst`'s, and still sets the CSV's mtime to the `.zst`'s. Update the tests and the step A4 notes.
 - [ ] **A18. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
