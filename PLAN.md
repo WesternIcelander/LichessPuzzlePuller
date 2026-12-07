@@ -156,25 +156,23 @@ aren't published yet simply don't exist. `m.txt` gets a new key, `daily 2020 202
 date, so the prefab can find a day by binary search over the split lines, parsing only the matching line.
 Older prefabs ignore it.
 
-**Line format:** the same as puzzle lines, with the UTC date and the UTC publish time added at the very left:
+**Line format:** the same as puzzle lines, with the UTC date added at the very left:
 
 ```
 #d1
-2026-12-07;17:49:07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;advancedPawn advantage clearance endgame long pin promotion
+2026-12-07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;advancedPawn advantage clearance endgame long pin promotion
 ```
-- `date;time;id;fen;moves;rating;themes`. The **date stays left-most**, so the prefab can cut at the first `;` and
-  compare the date without parsing the rest.
-- The date is a full UTC date (`YYYY-MM-DD`), and the time is UTC `HH:MM:SS`, when the puzzle became the daily.
-  Lines are sorted by date then time, with no blank lines. (Nothing is published yet, so the header stays `#d1`.)
-- **Where the time comes from:**
-  - **History (CSV):** exact, from `DailyDate` (epoch ms, truncated to the second).
-  - **Daily mode:** the time of the first hourly check that saw the puzzle, which is up to about 1 h late.
-    Next month's CSV gives the exact timestamp. If its UTC date equals the recorded date, the time is corrected to
-    the exact one. If the dates differ (a switch just before midnight), the line is kept as recorded.
+- `date;id;fen;moves;rating;themes`. The **date is left-most**, so the prefab can cut at the first `;` and compare
+  the date without parsing the rest.
+- The date is a full UTC date (`YYYY-MM-DD`). Lines are sorted by date, with no blank lines.
+- **No publish time.** It was tried (A22) and removed (A25). Correcting daily-mode times from next month's
+  CSV would rewrite most lines every month, which makes bigger diffs and noisier `git blame`. Without a time,
+  a recorded line never changes, except by the usual refresh rules (rating ≥ 25 pts, FEN/moves/themes).
+- **Several dailies on one day** keep the order Lichess published them: CSV dailies in timestamp order, and daily
+  mode appends. The last line of a day is the latest one.
 - FEN, moves, rating and themes have the same meaning as in `d/` (FEN before the setup move; moves[0] is the setup move).
 - A day can have **no line** (Lichess didn't rotate that day, or a run was missed) or, rarely, **more than one**
-  (history has 33 such days). The prefab should show the last line of a day (the latest time), or the nearest
-  earlier day if it has none.
+  (history has 33 such days). The prefab should show the last line of a day, or the nearest earlier day if it has none.
 
 **What Lichess does (measured):** the daily rotates roughly every 24 h at a drifting time, not at midnight.
 In the CSV, `DailyDate` is an epoch-ms timestamp. From 2020-12-17 to 2026-12-01 there are 1,839 dailies on
@@ -858,6 +856,18 @@ its tests passing. The sections referenced hold the details.
       - gc: `gc --prune=now` alone kept 144 MB, because the reflog still referenced the old `666f53c`. Ran
         `git -C repository reflog expire --expire-unreachable=now --all` and gc again: pack now **79 MB**, 7,825 objects
         (only the three reachable commits), `fsck` clean.
+- [ ] **A25. Remove the daily time field.** Daily lines go back to `date;id;fen;moves;rating;themes` (§3 Daily
+      puzzles). Remove the time from the daily model, reader, writer and validator. The validator checks the date
+      order only, and same-day lines keep their order. Remove the time from the CSV history (keep adding same-day dailies in
+      `DailyDate` order) and the time-correction rule plus the `timeCorrected` summary count. Remove it from daily mode
+      too, and from the README/index.html text. Update the tests. Mark the time notes under A22 as superseded.
+- [ ] **A26. Rebuild `repository/` without times.** Its commits after `baef395` (A18) were never pushed, so
+      `git -C repository reset --hard baef395` (allowed; nothing was pushed). Then run monthly mode
+      (`--offline --no-push`) and `--daily --no-push` once. Check that daily lines have 6 fields, that `d/` is unchanged
+      from `baef395`, the `daily 2020 …` manifest line, and that reruns change nothing. Then expire the reflog and
+      `gc --prune=now` as in A24. Note: if Lichess has rotated by the time this runs, 2026-12-07 (V2uuI) stays
+      empty until January's CSV. If it hasn't rotated and it's past midnight UTC, V2uuI gets recorded on the new day.
+      Either is the normal behaviour of daily mode.
 - [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
