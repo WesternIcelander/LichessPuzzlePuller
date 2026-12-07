@@ -118,6 +118,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
     1,560,000 puzzles. Dense bands get up to 300 files, the edges 20–46.
   - **Fresh first build** (step A18, in `repository/` as local commit `baef395`): the same 52 bands, **7,800 files,
     201 MB**, 1,560,000 puzzles, every file exactly 200 lines.
+  - **With dailies** (step A24, local commits `2c2369c`, `3c74cd5`): plus 7 `daily/` files (0.3 MB, 1,840 lines),
+    **7,812 published files, 201.5 MB**; git pack 79 MB.
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
   from a different band anyway.
@@ -692,6 +694,7 @@ its tests passing. The sections referenced hold the details.
       - Rerun: `kept 1560000`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `baef395`.
       - Note: packed git size reads 144 MB because the old `666f53c` objects are still in the pack (unreachable). A
         `git -C repository gc --prune=now` before B1 would drop them; they're never pushed either way.
+        (Done in A24, which also needed a reflog expire: the pack is now 79 MB.)
 - [x] **A19. Daily files: model, reader, writer, validator.** `daily/YYYY.txt` with header `#d1` and lines
       `YYYY-MM-DD;id;fen;moves;rating;themes` (§3 Daily puzzles). The repo state reader reads them. The writer writes
       only changed years, and the `daily first last` manifest line. The validator checks: dates belong to the file's year, sorted,
@@ -835,10 +838,26 @@ its tests passing. The sections referenced hold the details.
       - Checked for real: a scratch repo whose `m.txt` has the live `Last-Modified` (`2026-12-01T20:55:29Z`) stopped after
         one HEAD in under 1 s with no `.zst`. `--dry-run --no-push` on `repository/` still goes ahead (old month form):
         `d/` no-op, would add the 1,839 dailies and write `m.txt`, `README.md`, `index.html`; nothing written.
-- [ ] **A24. Build with dailies.** Run the tool (`--offline --no-push`) on `repository/` (incremental on top of the A18
+- [x] **A24. Build with dailies.** Run the tool (`--offline --no-push`) on `repository/` (incremental on top of the A18
       build, without resetting it). Check `daily/2020.txt … 2026.txt`, the manifest line, and that December 2026 has only
       the 12-01 entry. Then run `--daily --no-push` once for real and check the line for today. Rerun both and
       confirm nothing changes. Then `git -C repository gc --prune=now`.
+      - Done with the tool at `b0bbe09` (no code changes, so no new `main` commit).
+      - Monthly (`--offline --no-push`, about 15 s): local commit **`2c2369c`** (`Update puzzles from Lichess DB 2026-12`,
+        10 files): `daily/2020.txt … 2026.txt` (9, 292, 316, 308, 298, 328, 288 lines = **1,839 dailies on 1,806 days**,
+        as measured in §3), `m.txt` (`source lichess_db_puzzle 2026-12-01T20:55:29Z`, new `daily 2020 2026`), `README.md`,
+        `index.html`. `d/` a no-op (kept 1,560,000). Daily files 1.3–52 KB, sorted, no blank lines, no `\r`; 2020 starts
+        `2020-12-17;13:49:47;0Dkg5`; December 2026 has only `2026-12-01;17:49:07;hXNHy`.
+      - Daily (`--daily --no-push`, 23:37 UTC): local commit **`3c74cd5`** (`Daily puzzle 2026-12-07`, only
+        `daily/2026.txt`, +1 line): `2026-12-07;23:37:46;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;d5c4 e8a8
+        f8a8 e1e8 a8e8 f7e8q;1989;…` (from the local CSV, which has the id; same FEN/moves as the PGN replay in A22).
+        `m.txt` unchanged (`daily 2020 2026` already right).
+      - Reruns: monthly `wrote 0 files`, dailies `kept 1840 … (unchanged)`, `nothing to commit`; daily
+        `2026-12-07 already has a line (V2uuI)`, `nothing to commit`. `repository/` clean at `3c74cd5`
+        (`baef395` → `2c2369c` → `3c74cd5`, none pushed). Published: 7,812 files, 201.5 MB.
+      - gc: `gc --prune=now` alone kept 144 MB, because the reflog still referenced the old `666f53c`. Ran
+        `git -C repository reflog expire --expire-unreachable=now --all` and gc again: pack now **79 MB**, 7,825 objects
+        (only the three reachable commits), `fsck` clean.
 - [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
