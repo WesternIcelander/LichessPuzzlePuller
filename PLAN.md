@@ -184,10 +184,10 @@ published puzzle lives. No separate state file can drift out of sync.
 2. **Bands are frozen once published.** Each band keeps its rating range and its slot list. New
    bands and new slots can be added, but existing ones aren't redrawn, since that would move everything.
 3. **For every published puzzle**, look it up in the new DB:
-   - **Gone from Lichess, or now below the floor** → remove its line, leaving a hole.
+   - **Gone from Lichess, or now below the floor** → delete its line (later lines in the file shift up).
    - **Rating drifted outside its band by more than a margin** (e.g. 25 pts of hysteresis) →
      remove it, and it'll be re-added to the right band below. This is the only reason a puzzle moves.
-   - **Otherwise it stays on the same line in the same file.** Its stored rating is rewritten only if it
+   - **Otherwise it stays in the same file** (its line number shifts only if an earlier line was deleted). Its stored rating is rewritten only if it
      changed by ≥ a threshold (e.g. 25 pts). Lichess nudges most puzzle ratings every month, and
      rewriting all of them would make every file change. The prefab's adaptive rating tolerates
      slightly stale puzzle ratings. FEN, moves, and themes are rewritten if Lichess changed them.
@@ -216,7 +216,7 @@ published puzzle lives. No separate state file can drift out of sync.
 9. **Determinism:** the same repo state + the same CSV gives the same output (seeded tie-breaks, stable
    ordering), so a rerun is a no-op.
 
-**Expected churn per month:** a few % of lines (deleted puzzles, larger rating drift, refilled holes),
+**Expected churn per month:** a few % of lines (deleted puzzles, larger rating drift, refills),
 not a full rewrite. Repo growth stays modest even after years of monthly commits.
 
 **Cadence:** Lichess publishes the DB monthly. Run manually at first. A scheduled GitHub Action
@@ -525,10 +525,27 @@ its tests passing. The sections referenced hold the details.
         CSV rows; every line's rating is inside its band, no duplicate ids, no holes. Within a band, files are filled
         best-ranked first, so `d/00000` holds the band's most popular puzzles. All of `350–399` is rated 399.
       - Rerun: `kept 1299556`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `666f53c`.
-- [ ] **13a. No blank lines.** The planner deletes a removed puzzle's line (later lines shift) instead of
+- [x] **13a. No blank lines.** The planner deletes a removed puzzle's line (later lines shift) instead of
       leaving a hole. The writer never writes blank lines, and the validator and the repo state reader reject
       them. Remove hole tracking and the `holes` summary column. Update the tests: a deleted puzzle's line
       disappears, and the replacement goes wherever the fill step places it.
+      - Done in `b820771`: pass 1 of `Planner.finish` simply leaves out removed puzzles (gone, below floor,
+        drifted), so later lines shift up; the hole-filling loop and the trailing-hole trim are gone. Filling is
+        now: top up files shorter than the target (new lines at the end, files in slot order), then new slots
+        (shuffled placement is 13b). `BandSummary.holes` and the `holes` column in `Main.bandTable` / the totals
+        line are removed.
+      - `SlotFile` no longer allows `null` entries (`List.copyOf`), and `SlotFile.parse` throws on a blank line
+        (`d/NNNNN.txt line N: blank line`, a trailing blank line included). So the writer can't produce one, and
+        `RepoStateReader` and both validator paths (`validateRepo`, and `validatePlanned`'s format → parse
+        round trip) reject them. Manifest (`m.txt`) blank lines are still tolerated.
+      - `README.md` text: "There are no blank lines … count the lines" and "line positions can shift"
+        replace the old "an empty line is a removed puzzle" note.
+      - Tests: a deleted puzzle's line disappears and the best candidate is appended to that file; removed
+        lines shift and a later new puzzle goes at the end of the first short file; blank lines (inside and
+        trailing) are rejected by the reader and the validator; the band table has no `holes` column.
+      - Checked on `repository/` (`--offline --no-push --dry-run`): reads the step-13 build (no blank lines) and
+        is still a no-op.
+      - Superseded: the hole notes under steps 6 and 9.
 - [ ] **13b. Shuffle placement.** On the first build, place each band's chosen puzzles into its files in a
       seeded-random order (the selection is still best-ranked, §4.1). On updates, new puzzles go into
       files below the target size in seeded-random order (§4.2 step 4). Deterministic for the same input. Test that a band's
