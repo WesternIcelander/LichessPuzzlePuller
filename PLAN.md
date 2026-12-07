@@ -140,6 +140,54 @@ Other files: `index.html` (human landing page + Lichess CC0 attribution), `.noje
 - `GameUrl`, `OpeningTags`, `NbPlays`, `Popularity`, `RatingDeviation`, and `DailyDate` are dropped unless the prefab
   needs them. The id can rebuild the URL as `lichess.org/training/<id>`.
 
+### Daily puzzles (`daily/`)
+
+```
+daily/2020-12.txt … daily/2026-12.txt    one file per month (UTC), from the first daily in the CSV onward
+```
+
+**URL contract:** the prefab bakes `daily/YYYY-MM.txt` URLs from **2020-12** (the first `DailyDate` in the CSV,
+2020-12-17) up to a far horizon it chooses, e.g. 2045-12 (about 300 URLs). Months that aren't published yet
+simply don't exist. `m.txt` gets a new key, `daily 2020-12 2026-12` (first and last published month).
+Older prefabs ignore it.
+
+**Line format:** the same as puzzle lines, with the day added at the very left:
+
+```
+#d1
+2026-12-07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;advancedPawn advantage clearance endgame long pin promotion
+```
+- The day is a full UTC date (`YYYY-MM-DD`). Lines are sorted by day, with no blank lines.
+- FEN, moves, rating and themes have the same meaning as in `d/` (FEN before the setup move; moves[0] is the setup move).
+- A day can have **no line** (Lichess didn't rotate that day, or a run was missed) or, rarely, **more than one**
+  (history has 33 such days). The prefab should show the last line of a day, or the nearest earlier day if it has none.
+
+**What Lichess does (measured):** the daily rotates roughly every 24 h at a drifting time, not at midnight.
+In the CSV, `DailyDate` is an epoch-ms timestamp. From 2020-12-17 to 2026-12-01 there are 1,839 dailies on
+1,806 distinct UTC days, with 370 days that have none.
+
+**History (monthly mode):** every CSV row with a `DailyDate` becomes a line on the UTC date of that timestamp.
+- It's only added if its id isn't in `daily/` yet **and** that date has no line yet. Days recorded by daily
+  mode are what was shown that day, so they win.
+- Existing daily lines get the same refresh rules as `d/` lines (rating rewritten at ≥ 25 pts; FEN, moves and themes
+  if Lichess changed them).
+- A daily whose puzzle is missing from a CSV published after its day is removed, because Lichess deleted it.
+- Daily puzzles don't need to pass the quality floor.
+- The current CSV ends at 2026-12-01, so **2026-12-02 … 12-06 stay empty until January's CSV**.
+
+**Daily mode (`--daily`):** one `GET https://lichess.org/api/puzzle/daily` (plain User-Agent).
+- `today` = the **UTC calendar date** at the time of the call.
+- If `today` already has a line, or the API's puzzle id is already recorded on any day (Lichess hasn't
+  rotated yet), nothing happens. A later run tries again.
+- Otherwise it appends `today;…` to `daily/YYYY-MM.txt`, updates the `daily` manifest line, validates,
+  and commits `Daily puzzle YYYY-MM-DD`.
+- **Building the line without the CSV** (CI won't download 300 MB several times a day): replay `game.pgn`
+  (SAN) from the start position. The FEN is the position before the last PGN move. Moves are `lastMove` + `solution`.
+  Rating and themes come from the API. **Self-check:** after the last move, the replayed position must equal the API's
+  `fen` (placement, side, castling, en passant), otherwise abort. If a local CSV happens to exist and
+  contains the id, its row is used instead.
+- Run every 3 h (see B3), so a rotation is picked up within about 3 h, and at most one commit per day.
+
 ## 4. Build pipeline (this Java project)
 
 The tool knows nothing about the GitHub user, repo name, or base URL. It takes one argument, the
@@ -626,11 +674,42 @@ its tests passing. The sections referenced hold the details.
       - Rerun: `kept 1560000`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `baef395`.
       - Note: packed git size reads 144 MB because the old `666f53c` objects are still in the pack (unreachable). A
         `git -C repository gc --prune=now` before B1 would drop them; they're never pushed either way.
+- [ ] **A19. Daily files: model, reader, writer, validator.** `daily/YYYY-MM.txt` with header `#d1` and lines
+      `YYYY-MM-DD;id;fen;moves;rating;themes` (§3 Daily puzzles). The repo state reader reads them. The writer writes
+      only changed months, and the `daily first last` manifest line. The validator checks: dates belong to the file's month, sorted,
+      no blank lines, no id twice across `daily/`, and the manifest range matches the files. Round-trip tests.
+- [ ] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
+      in the CSV reader. Apply the add/refresh/remove rules in §3 Daily puzzles. Tests: a fixture with dailies on the same
+      day and on gap days, a rerun is a no-op, and an existing day wins over the CSV.
+- [ ] **A21. PGN replay.** SAN → moves → FEN from the start position, with legal move generation covering castling,
+      en passant, promotion, check suffixes and disambiguation. Use a small Maven Central library if a good one
+      exists, otherwise write a minimal one. Tests: a saved `/api/puzzle/daily` response (fixture) whose result
+      must equal the CSV row `V2uuI` (FEN `r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19`, moves
+      `d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q`), plus edge-case positions.
+- [ ] **A22. Daily mode (`--daily`).** Runs the `.gitignore` guard (A2), then fetches, records, validates, commits and pushes (§3 Daily
+      puzzles) **without** touching the CSV/zst or `d/`. Needs a JSON parser: a small dependency or a minimal one
+      for this response shape. The clock is injectable for tests. Tests with a local `HttpServer`: a new day appends,
+      the same id is a no-op, a day that already has a line is a no-op, and the month rollover makes a new file and updates the manifest line.
+- [ ] **A23. Skip the monthly run without a local `.zst`.** Store the full `Last-Modified` timestamp in `m.txt`
+      (`source lichess_db_puzzle <ISO timestamp>`). If HEAD's `Last-Modified` equals it, the monthly mode
+      exits early without downloading, so a daily CI check costs only a HEAD request.
+- [ ] **A24. Build with dailies.** Run the tool (`--offline --no-push`) on `repository/` (incremental on top of the A18
+      build, without resetting it). Check `daily/2020-12.txt … 2026-12.txt`, the manifest line, and that 2026-12 has only
+      the 12-01 entry. Then run `--daily --no-push` once for real and check the line for today. Rerun both and
+      confirm nothing changes. Then `git -C repository gc --prune=now`.
 - [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
       `d/NNNNN.txt` load over HTTPS without redirects.
 - [ ] **B2. Monthly refresh check.** On the next Lichess release (or a simulated one from a perturbed
       CSV), run the update and confirm churn is a few % of lines and history is a normal new commit.
-- [ ] **B3. (Later, optional) Automation.** A scheduled GitHub Action that runs the tool monthly.
+- [ ] **B3. Automation (required for dailies).** The tool writes `.github/workflows/update.yml` into `repository/`
+      as one of its static files, so only the tool commits there. The workflow lives in **ChessPuzzles** itself, because GitHub
+      disables schedules in repos with no activity for 60 days, and the daily commits keep this one active. It checks out
+      LichessPuzzlePuller (public) and builds the jar, then:
+      - every 3 h (`cron: '17 */3 * * *'`): `--daily`,
+      - once a day: monthly mode (exits after a HEAD request unless a new DB is out, A23),
+      - `permissions: contents: write`, pushing with `GITHUB_TOKEN`, with one run at a time (`concurrency`).
+      Verify a manual `workflow_dispatch` run, and that Pages redeploys after the bot's push. The workflow file
+      is served by Pages too, which is harmless.
 
