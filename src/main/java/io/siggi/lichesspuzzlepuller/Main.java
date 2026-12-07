@@ -42,6 +42,11 @@ public class Main {
                     + String.join(" ", ignore.addedLines())
                     + (ignore.committed() ? " (committed)" : ""));
         }
+        // §4.2 step 1: fetch the source unless it's up to date (or --offline).
+        SourceDownloader.Result source = new SourceDownloader().fetch(options.repositoryDir(), options.offline());
+        System.out.println("Source: " + source.file().getFileName() + ", " + source.size() + " bytes, "
+                + source.lastModified() + (source.downloaded() ? " (downloaded)"
+                : options.offline() ? " (offline, local file)" : " (up to date)"));
         // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
     }
 }
