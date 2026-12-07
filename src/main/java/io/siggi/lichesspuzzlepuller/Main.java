@@ -75,6 +75,18 @@ public class Main {
             bands = BandLayout.forState(state, config, null);
             System.out.println("Band layout (published, frozen): " + bands.size() + " bands, " + describe(bands, config.bandWidth()));
         }
+        // §4.2 steps 3–4: keep, remove, move and fill, in one more pass over the CSV.
+        Planner planner = new Planner(state, bands, config);
+        PuzzleCsvReader.Counts counts = PuzzleCsvReader.forEach(csv.file(), planner::add);
+        if (!state.bands().isEmpty()) {
+            System.out.println("Read " + counts.puzzles() + " puzzles (" + counts.skipped() + " skipped)");
+            for (String s : counts.skipSamples()) System.out.println("  skipped " + s);
+        }
+        Planner.Plan plan = planner.finish();
+        System.out.println("Plan: " + plan.summary().totals());
+        System.out.println("Plan: " + plan.changedSlots().size() + " slot files change"
+                + (plan.manifestChanged() ? ", bands/slots change" : "")
+                + (plan.summary().outsideBands() == 0 ? "" : ", " + plan.summary().outsideBands() + " puzzles rated outside every band"));
         // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
     }
 
