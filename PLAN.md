@@ -715,6 +715,7 @@ its tests passing. The sections referenced hold the details.
       - Tests: `DailyFilesTest` (18): line and file round trips (incl. the `V2uuI` line from §3, `\r\n`, no final
         newline), rejected lines and files, the manifest line, write → read → rerun no-op, only changed years written,
         a new year extends the line, emptied years deleted, dry run, reader errors, and every validator check.
+      - Superseded in part by A22: lines now carry a time after the date (`date;time;id;…`), sorted by date then time.
 - [x] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
       in the CSV reader. Apply the add/refresh/remove rules in §3 Daily puzzles. Tests: a fixture with dailies on the same
       day and on gap days, a rerun is a no-op, and an existing day wins over the CSV.
@@ -763,7 +764,7 @@ its tests passing. The sections referenced hold the details.
         and its rights (moved king/rook, attacked square, captured rook); promotions incl. underpromotion; disambiguation.
       - Checked on the real CSV (scratch program, not a test): all 6,217,718 puzzle FENs round-trip byte-identical through
         `fromFen`/`toFen` (4,930 with an en passant square) and every UCI move of every puzzle is legal, in about 2 min.
-- [ ] **A22. Daily mode (`--daily`).** **First, add the time field** (§3 Daily puzzles; this came after A19/A20
+- [x] **A22. Daily mode (`--daily`).** **First, add the time field** (§3 Daily puzzles; this came after A19/A20
       were built): lines become `date;time;id;fen;moves;rating;themes`, with the date left-most. Update the daily model,
       reader, writer and validator (time is `HH:MM:SS`, sorted by date then time) and the CSV history (exact time from
       `DailyDate`, and the correction rule for times recorded by daily mode). Update the tests. **Then daily mode:** Runs the `.gitignore` guard (A2), then fetches, records, validates, commits and pushes (§3 Daily
@@ -771,6 +772,43 @@ its tests passing. The sections referenced hold the details.
       validates only `m.txt`'s `daily` line and `daily/`, and keeps every other `m.txt` line byte-identical. Needs a JSON parser: a small dependency or a minimal one
       for this response shape. The clock is injectable for tests. Tests with a local `HttpServer`: a new day appends,
       the same id is a no-op, a day that already has a line is a no-op, and the year rollover (Dec 31 → Jan 1 UTC) makes a new file and updates the manifest line.
+      - Done in `b73a793`. **Time field:** `DailyPuzzle(date, time, puzzle)`; lines are `YYYY-MM-DD;HH:MM:SS;id;…` (time
+        strictly `HH:MM:SS`, whole seconds; `DailyPuzzle.at(instant, …)` truncates). `DailyFile` requires date-then-time order
+        (`DailyPuzzle.ORDER`; equal date and time is allowed). `DailyHistory` takes the exact `DailyDate` time for new lines and
+        corrects a published line's time to it when that timestamp's UTC date equals the recorded date (different dates: kept
+        as recorded); lines are re-sorted by date then time. Its `Summary` gained `timeCorrected` (`time-corrected` in the
+        `Daily:` line). `README.md`/`index.html` describe the new line format (the next real monthly run rewrites them).
+      - **Daily mode:** `DailyMode.run(git, config, dryRun, noPush)` (`Main.runDaily` for `--daily`; `--daily --offline` is a
+        usage error). Order: `.gitignore` guard; `Validator.validateDaily` (m.txt must exist and parse, its slots aren't opened;
+        `daily/` parses and matches the `daily` line; m.txt and each daily file ≤ 1 MB), so a broken daily state aborts before
+        any request; if today (UTC, from the injectable `Clock`) has a line, stop without a request; one `GET` (plain
+        `LichessPuzzlePuller` User-Agent); if the id is recorded on any day, stop; otherwise append
+        `today;<clock time>;…`. The line comes from a local `lichess_db_puzzle.csv` row if one exists with the id (a line-prefix
+        scan, only the match is parsed; it's never downloaded or decompressed), else `PgnReplay.puzzleStart` (self-checked
+        against `lastMove` and the API's `fen`) with the API's rating and its themes sorted (the CSV sorts them). A failed
+        self-check or a bad response is an `IOException` and nothing is written.
+      - m.txt: `DailyMode.withDailyLine` edits the text: it replaces the `daily` line in place (keeping its `\r\n`), or inserts
+        it before the first line whose key isn't `built`/`source`/`rating` (where `Manifest.format` puts it), and checks that
+        the result parses to the same manifest with only `daily` changed. `built` is not touched, so every other line is
+        byte-identical. `d/`, `index.html` and `README.md` aren't read or written.
+      - Commit: `Publisher.publish(…, paths)` stages, size-checks (`Validator.checkStaged(git, max, paths)`) and commits
+        **only** the written paths (`git add -A -- …`, `git commit -- …`), so the index's `d/` blobs are never looked at;
+        message `Daily puzzle YYYY-MM-DD`. A no-op still pushes (unless `--no-push`), like monthly mode. `--dry-run` validates
+        the planned files in memory (`Validator.validateDailyPlanned`) and writes nothing.
+      - JSON: `MiniJson`, a small in-house RFC 8259 parser (objects, arrays, strings with escapes, numbers as `BigDecimal`,
+        literals; repeated keys rejected), no new dependency.
+      - Tests: `DailyModeTest` (14) with a local `HttpServer` serving the saved `V2uuI` response and a fixed clock, in a
+        repo whose m.txt lists rating slots but has no `d/`: a new day appends (only `daily/2026.txt` committed, m.txt
+        unchanged, a later run that day makes no request); same id → no-op; a day with a line → no-op, no request; Dec 31 →
+        Jan 1 creates `daily/2027.txt` and turns `daily 2025 2026` into `daily 2025 2027`; the first daily inserts the m.txt
+        line; a local CSV row wins (rating 1989 vs the API's 1926); dry run; replay mismatch, HTTP 503 and a bad body abort;
+        a broken daily state aborts before the request; through `Main.runDaily` with no `.gitignore` (guard commit first)
+        and a push to a local bare remote; `withDailyLine` cases; API parsing; `MiniJson`. `DailyFilesTest` and
+        `DailyHistoryTest` updated for the time field (+ time parsing/sorting and the correction rule).
+      - Checked for real: `--daily --no-push --dry-run` on `repository/` (CSV present) would add
+        `2026-12-07;23:32:10;V2uuI;…;1989;…` and `daily 2026 2026`; nothing written. In a scratch repo with only `m.txt` and
+        `.gitignore` (no `d/`, no CSV), `--daily --no-push` committed `daily/2026.txt` + the one new m.txt line from the live
+        API (replay path; the API's rating was 1715 by then).
 - [ ] **A23. Skip the monthly run without a local `.zst`.** Store the full `Last-Modified` timestamp in `m.txt`
       (`source lichess_db_puzzle <ISO timestamp>`). If HEAD's `Last-Modified` equals it, the monthly mode
       exits early without downloading, so a daily CI check costs only a HEAD request.
