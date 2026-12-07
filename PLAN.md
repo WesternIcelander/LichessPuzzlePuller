@@ -119,7 +119,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
   - **Fresh first build** (step A18, in `repository/` as local commit `baef395`): the same 52 bands, **7,800 files,
     201 MB**, 1,560,000 puzzles, every file exactly 200 lines.
   - **With dailies** (step A24, local commits `2c2369c`, `3c74cd5`): plus 7 `daily/` files (0.3 MB, 1,840 lines),
-    **7,812 published files, 201.5 MB**; git pack 79 MB.
+    **7,812 published files, 201.5 MB**; git pack 79 MB. Rebuilt without times in step A26 (local commits `89435c4`,
+    `4040038`): the same 7,812 files, **201.4 MB**; git pack 79 MB.
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
   from a different band anyway.
@@ -877,13 +878,28 @@ its tests passing. The sections referenced hold the details.
         day's two CSV dailies go in `DailyDate` order, rerun no-op). `DailyModeTest` expects 6-field lines.
       - `repository/` (commits `2c2369c`, `3c74cd5`) still has 7-field daily lines, which the tool now rejects; A26
         resets and rebuilds it.
-- [ ] **A26. Rebuild `repository/` without times.** Its commits after `baef395` (A18) were never pushed, so
+- [x] **A26. Rebuild `repository/` without times.** Its commits after `baef395` (A18) were never pushed, so
       `git -C repository reset --hard baef395` (allowed; nothing was pushed). Then run monthly mode
       (`--offline --no-push`) and `--daily --no-push` once. Check that daily lines have 6 fields, that `d/` is unchanged
       from `baef395`, the `daily 2020 …` manifest line, and that reruns change nothing. Then expire the reflog and
       `gc --prune=now` as in A24. Note: if Lichess has rotated by the time this runs, 2026-12-07 (V2uuI) stays
       empty until January's CSV. If it hasn't rotated and it's past midnight UTC, V2uuI gets recorded on the new day.
       Either is the normal behaviour of daily mode.
+      - Done with the tool at `de648a2` (no code changes, so no new `main` commit). `git ls-remote origin` still lists
+        nothing, so `git -C repository reset --hard baef395` was safe.
+      - Monthly (`--offline --no-push`, about 15 s): local commit **`89435c4`** (`Update puzzles from Lichess DB 2026-12`,
+        10 files: `daily/2020.txt … 2026.txt`, `m.txt`, `README.md`, `index.html`). `d/` a no-op (kept 1,560,000;
+        `git diff baef395 HEAD -- d/` is empty). 1,839 dailies (9, 292, 316, 308, 298, 328, 288 per year), every line
+        6 fields, no blank lines, no `\r`; 2020 starts `2020-12-17;0Dkg5;…`, December 2026 has only `2026-12-01;hXNHy;…`.
+        `m.txt`: `source lichess_db_puzzle 2026-12-01T20:55:29Z`, `daily 2020 2026`.
+      - Daily (`--daily --no-push`, 23:50 UTC, Lichess hadn't rotated yet): local commit **`4040038`** (`Daily puzzle
+        2026-12-07`, only `daily/2026.txt`, +1 line): `2026-12-07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;
+        d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;…` (from the local CSV). `m.txt` unchanged.
+      - Reruns: monthly `wrote 0 files`, dailies `kept 1840 … (unchanged)`, `nothing to commit`; daily
+        `2026-12-07 already has a line (V2uuI)`, `nothing to commit`. `repository/` clean at `4040038`
+        (`baef395` → `89435c4` → `4040038`, none pushed). Published: 7,812 files, 201.4 MB.
+      - gc: `reflog expire --expire-unreachable=now --all` then `gc --prune=now`: pack **79 MB**, 7,825 objects (only the
+        three reachable commits), `fsck` clean.
 - [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
