@@ -438,9 +438,26 @@ its tests passing. The sections referenced hold the details.
       - Checked on the real CSV (first build, dry run): about 10 s, 2.2 GB peak RSS, **1,966,090 puzzles in
         9,842 files** with the default budget. That's well above §3's estimate (about 7k files / 125 MB), because
         the §4.1 floor is looser than the filter used there; to review in step 13 (e.g. lower `maxFilesPerBand`).
-- [ ] **10. Writer.** Write only files whose content changed. Write `m.txt` (format in §3), `index.html`
+- [x] **10. Writer.** Write only files whose content changed. Write `m.txt` (format in §3), `index.html`
       (relative links + Lichess CC0 attribution), `README.md` and `.nojekyll`. Remove files for slots
       that are no longer used. `--dry-run` prints the summary and writes nothing.
+      - Done in `4822cb8`: `Writer.write(repoDir, plan.state(), source, today, dryRun)` → `Result(manifest,
+        written, deleted, dryRun)`. Each band slot file, `index.html`, `README.md` and `.nojekyll` (empty) is
+        compared byte for byte with the disk and written only if it differs, via a temp sibling + atomic move.
+        `d/NNNNN.txt` files whose slot the new manifest doesn't use (bands *or* other keys) are deleted, so
+        another content type's slots are never touched. `m.txt` is written last, so a failure part-way leaves
+        the old manifest describing files that are still there.
+      - `m.txt`: `source lichess_db_puzzle <yyyy-mm>` (UTC month of `Last-Modified`). `built <yyyy-mm-dd>`
+        (UTC today) is set only if something else changes (a data file, a deletion, the bands, the source, or a
+        static file); otherwise the old `built` is kept, so a rerun is a byte-for-byte no-op (§4.2 step 9).
+      - `index.html` and `README.md` are static text (no dates or counts, so they don't churn), with relative
+        links only (`m.txt`, `README.md`), the file formats, and the Lichess CC0 credit. No repo name or URL.
+      - With `--dry-run` the same decisions are made and printed (`would write N files …, would delete M`),
+        nothing is written. Wired into `Main` after the planner; it prints one `Output:` line.
+      - Checked on the real CSV in a scratch git repo (not `repository/`): first build wrote 9,846 files
+        (9,842 data files) in about 10 s, **245 MB** of data (about 25 KB per 200-line file, above §3's
+        ~18 KB estimate, since lines average ~125 bytes); the rerun wrote and deleted nothing. Size to review
+        in step 13 along with the file count.
 - [ ] **11. Validator (§4.2 step 7).** Every manifest slot exists, parses, and is < the slot limit. No
       duplicate ids. File size limits are respected. No staged file is over 1 MB. Abort before committing on any
       failure.
