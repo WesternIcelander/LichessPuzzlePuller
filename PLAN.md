@@ -736,11 +736,33 @@ its tests passing. The sections referenced hold the details.
         merge into a later year; duplicate rows; no dailies.
       - Checked with a dry run on `repository/` (`--offline --no-push --dry-run`, nothing written): `added 1839`,
         7 daily files 2020–2026, validator passes; the `d/` plan is still a no-op. A24 does the real build.
-- [ ] **A21. PGN replay.** SAN → moves → FEN from the start position, with legal move generation covering castling,
+- [x] **A21. PGN replay.** SAN → moves → FEN from the start position, with legal move generation covering castling,
       en passant, promotion, check suffixes and disambiguation. Use a small Maven Central library if a good one
       exists, otherwise write a minimal one. Tests: a saved `/api/puzzle/daily` response (fixture) whose result
       must equal the CSV row `V2uuI` (FEN `r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19`, moves
       `d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q`), plus edge-case positions.
+      - Done in `d6cc3c4`: written in-house (about 500 lines, no new dependency; the usual Java library, chesslib, is
+        distributed via JitPack rather than Maven Central). `ChessMove(from, to, promotion)` (`uci()`, squares `a1 = 0`),
+        `ChessPosition` (immutable; `fromFen`/`toFen`/`fenWithoutCounters`, `legalMoves()` = pseudo-legal moves filtered
+        by "own king not attacked", `play`, `parseSan`, `parseUci`, `inCheck`, `samePosition`), and `PgnReplay`.
+      - `PgnReplay.replay(pgn)` → `Game(positions, moves)` from the start position. It takes Lichess's bare
+        `e4 e5 Nf3 …` and also tolerates move numbers, `{comments}`, `$n`, a result token and tag lines; variations are
+        rejected. A bad move throws, naming its ply. `PgnReplay.puzzleStart(pgn, lastMove, solution, apiFen)` →
+        `PuzzleStart(fen, moves)` per §3 Daily mode: FEN before the last game move, moves = that move + the solution.
+        Self-checks (each throws): the last move equals `lastMove`, the replayed position equals the API's `fen` in
+        placement/side/castling/en passant, and every solution move is legal in turn. A22 just calls it.
+      - SAN: suffixes `+ # ! ?` are ignored (not verified), `0-0`/`O-O`, `=Q` or `Q` promotions, file/rank/both
+        disambiguation; exactly one legal move must match, so a pinned piece doesn't make a bare SAN ambiguous, and
+        `Kg1` is never castling.
+      - FEN convention (Lichess's): the en passant field is written only when a legal en passant capture exists
+        (`1.e4` gives `-`). An input FEN's en passant square with no pawn that could have just double-pushed is ignored.
+      - Tests: `PgnReplayTest` (14): the fixture `puzzle-daily-V2uuI.json` (today's real daily, saved from the API)
+        gives exactly the CSV's `V2uuI` FEN and moves, and its self-checks reject a wrong `lastMove`, `fen`, solution or
+        a short PGN; perft counts for the start position (depth 4), Kiwipete and CPW positions 3–5 (castling, en passant,
+        pins, promotions); FEN validation; en passant field and the horizontally pinned en passant; castling both sides
+        and its rights (moved king/rook, attacked square, captured rook); promotions incl. underpromotion; disambiguation.
+      - Checked on the real CSV (scratch program, not a test): all 6,217,718 puzzle FENs round-trip byte-identical through
+        `fromFen`/`toFen` (4,930 with an en passant square) and every UCI move of every puzzle is legal, in about 2 min.
 - [ ] **A22. Daily mode (`--daily`).** **First, add the time field** (§3 Daily puzzles; this came after A19/A20
       were built): lines become `date;time;id;fen;moves;rating;themes`, with the date left-most. Update the daily model,
       reader, writer and validator (time is `HH:MM:SS`, sorted by date then time) and the CSV history (exact time from
