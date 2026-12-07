@@ -523,7 +523,7 @@ its tests passing. The sections referenced hold the details.
         Validated: 168.4 MB published, packed git 68.5 MB, files 2–31 KB (the last file of a band is short).
       - Checked by hand: `m.txt`, `index.html`, `README.md`; sample files `d/00000`, `d/03200`, `d/06504` match the
         CSV rows; every line's rating is inside its band, no duplicate ids, no holes. Within a band, files are filled
-        best-ranked first, so `d/00000` holds the band's most popular puzzles. All of `350–399` is rated 399.
+        best-ranked first, so `d/00000` holds the band's most popular puzzles (superseded by A15: shuffled placement). All of `350–399` is rated 399.
       - Rerun: `kept 1299556`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `666f53c`.
 - [x] **A14. No blank lines.** The planner deletes a removed puzzle's line (later lines shift) instead of
       leaving a hole. The writer never writes blank lines, and the validator and the repo state reader reject
@@ -546,10 +546,28 @@ its tests passing. The sections referenced hold the details.
       - Checked on `repository/` (`--offline --no-push --dry-run`): reads the step-A13 build (no blank lines) and
         is still a no-op.
       - Superseded: the hole notes under steps A6 and A9.
-- [ ] **A15. Shuffle placement.** On the first build, place each band's chosen puzzles into its files in a
+- [x] **A15. Shuffle placement.** On the first build, place each band's chosen puzzles into its files in a
       seeded-random order (the selection is still best-ranked, §4.1). On updates, new puzzles go into
       files below the target size in seeded-random order (§4.2 step 4). Deterministic for the same input. Test that a band's
       files have similar average popularity and rating spread, and that a rerun is still a no-op.
+      - Done in `94b135e`: in `Planner.finish` pass 2, a band first *chooses* its candidates best-first (drifted-in,
+        then new) up to the budget, then shuffles them with a seeded Fisher–Yates (`Planner.Shuffler`, SplitMix64,
+        written out so it doesn't depend on `Collections.shuffle`'s JDK implementation). The seed mixes the ranking
+        seed, the band's range and the chosen ids in rank order, so it's deterministic for any input order but
+        differs between bands and between updates.
+      - Placement: every open line of a file below the target (target − size per file) is one entry in a list,
+        shuffled with the same generator; chosen puzzles fill those entries in order, so new puzzles spread at random
+        over the short files (weighted by their room) and are appended at each file's end; kept lines never move.
+        The rest go into new slots, filled one after another (each is a random sample; a band's last new file is short).
+      - Tests: a band's 20 files of 100 (chosen from 4000 of popularity 50–99) have average popularity within 4 of
+        each other and a rating SD of 11–18 each; reruns and shuffled inputs give the same state; 200 new puzzles
+        into 20 files with 10 open lines each fill every file; 20 new ones into 100 open lines land in ≥ 8 files.
+        Existing planner tests now check sets / "appended at the end of the file it landed in" instead of rank order.
+      - Checked on the real CSV in a scratch git repo (not `repository/`, `--offline --no-push`, about 18 s): same
+        52 bands, 6,505 files, 1,299,556 puzzles as A13. Per-file average popularity in `1500–1549`: 96.9–97.6
+        (150 files); `600–649`: 94.4–96.8; `2800–2849`: 88.6–89.9. Rating SD per file 13.2–15.6 everywhere.
+        The rerun wrote 0 files, nothing to commit. `repository/` (still the rank-ordered A13 build) is untouched;
+        A18 rebuilds it. A dry run there is still a data no-op (only `README.md` differs, from A14).
 - [ ] **A16. Files per band as an average.** Replace the 150 hard cap with: a target average of about 150 files
       per band (config), allocated in proportion to each band's eligible supply (puzzles passing its floor).
       Re-normalize after clamping to the minimum of about 20 and the **hard cap of 300**. A published band's budget only grows;
