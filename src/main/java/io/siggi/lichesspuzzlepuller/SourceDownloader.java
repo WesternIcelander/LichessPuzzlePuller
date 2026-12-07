@@ -65,6 +65,26 @@ public final class SourceDownloader {
     }
 
     /**
+     * What the {@code HEAD} request says about the remote file.
+     *
+     * @param size         {@code Content-Length}
+     * @param lastModified {@code Last-Modified}
+     */
+    public record Remote(long size, Instant lastModified) {
+    }
+
+    /**
+     * One {@code HEAD} request for the source's size and date.
+     *
+     * @throws IOException if the request fails or lacks {@code Content-Length} or {@code Last-Modified}
+     */
+    public Remote head() throws IOException {
+        HttpResponse<Void> head = send(HttpRequest.newBuilder(source)
+                .method("HEAD", HttpRequest.BodyPublishers.noBody()), HttpResponse.BodyHandlers.discarding());
+        return new Remote(requireContentLength(head.headers(), "HEAD"), requireLastModified(head.headers(), "HEAD"));
+    }
+
+    /**
      * Makes sure {@code repositoryDir/}{@value #FILE_NAME} is the current source file.
      *
      * @param offline if true, use the local file as is and make no network request
@@ -79,11 +99,17 @@ public final class SourceDownloader {
             }
             return new Result(file, Files.getLastModifiedTime(file).toInstant(), Files.size(file), false);
         }
+        return fetch(repositoryDir, head());
+    }
 
-        HttpResponse<Void> head = send(HttpRequest.newBuilder(source)
-                .method("HEAD", HttpRequest.BodyPublishers.noBody()), HttpResponse.BodyHandlers.discarding());
-        long remoteSize = requireContentLength(head.headers(), "HEAD");
-        Instant remoteModified = requireLastModified(head.headers(), "HEAD");
+    /**
+     * Like {@link #fetch(Path, boolean)} online, but with the {@code HEAD} result already in hand
+     * (from {@link #head()}), so no second {@code HEAD} is sent.
+     */
+    public Result fetch(Path repositoryDir, Remote remote) throws IOException {
+        Path file = repositoryDir.resolve(FILE_NAME);
+        long remoteSize = remote.size();
+        Instant remoteModified = remote.lastModified();
 
         if (isUpToDate(file, remoteSize, remoteModified)) {
             return new Result(file, remoteModified, remoteSize, false);

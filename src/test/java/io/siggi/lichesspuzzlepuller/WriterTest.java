@@ -103,7 +103,7 @@ class WriterTest {
         Writer.Result r = Writer.write(dir, read, Writer.sourceValue(Instant.parse("2027-01-02T03:04:05Z")), DAY2, false);
         assertEquals(List.of("m.txt"), r.written());
         String m = Files.readString(dir.resolve("m.txt"));
-        assertTrue(m.contains("source lichess_db_puzzle 2027-01\n"), m);
+        assertTrue(m.contains("source lichess_db_puzzle 2027-01-02T03:04:05Z\n"), m);
         assertTrue(m.contains("built 2026-12-08\n"), m);
     }
 
@@ -166,8 +166,22 @@ class WriterTest {
     }
 
     @Test
-    void sourceValueUsesUtcMonth() {
-        assertEquals("lichess_db_puzzle 2026-12", Writer.sourceValue(Instant.parse("2026-12-01T00:30:00Z")));
-        assertEquals("lichess_db_puzzle 2026-11", Writer.sourceValue(Instant.parse("2026-11-30T23:59:59Z")));
+    void sourceValueIsTheFullUtcTimestamp() {
+        assertEquals("lichess_db_puzzle 2026-12-01T00:30:00Z", Writer.sourceValue(Instant.parse("2026-12-01T00:30:00Z")));
+        assertEquals("lichess_db_puzzle 2026-11-30T23:59:59Z",
+                Writer.sourceValue(Instant.parse("2026-11-30T23:59:59.999Z")));
+    }
+
+    @Test
+    void sourceInstantRoundTrips() {
+        Instant t = Instant.parse("2026-12-01T10:15:30Z");
+        assertEquals(java.util.Optional.of(t), Writer.sourceInstant(Writer.sourceValue(t)));
+        assertEquals(java.util.Optional.of(t), Writer.sourceInstant(" lichess_db_puzzle  2026-12-01T10:15:30Z "));
+        // The older month-only form, other names and junk don't count: the monthly run then goes ahead.
+        assertTrue(Writer.sourceInstant("lichess_db_puzzle 2026-12").isEmpty());
+        assertTrue(Writer.sourceInstant("other_db 2026-12-01T10:15:30Z").isEmpty());
+        assertTrue(Writer.sourceInstant("lichess_db_puzzle").isEmpty());
+        assertTrue(Writer.sourceInstant("lichess_db_puzzle 2026-12-01T10:15:30Z extra").isEmpty());
+        assertTrue(Writer.sourceInstant(null).isEmpty());
     }
 }

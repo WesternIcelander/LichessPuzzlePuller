@@ -102,6 +102,25 @@ class SourceDownloaderTest {
     }
 
     @Test
+    void headReadsSizeAndDate() throws IOException {
+        SourceDownloader.Remote r = new SourceDownloader(uri).head();
+        assertEquals(new SourceDownloader.Remote(body.length, lastModified), r);
+        assertEquals(List.of("HEAD"), requests);
+        assertFalse(Files.exists(target()));
+    }
+
+    @Test
+    void fetchWithRemoteSendsNoSecondHead() throws IOException {
+        SourceDownloader d = new SourceDownloader(uri);
+        SourceDownloader.Result r = d.fetch(dir, d.head());
+        assertTrue(r.downloaded());
+        assertEquals(List.of("HEAD", "GET"), requests);
+        requests.clear();
+        assertFalse(d.fetch(dir, d.head()).downloaded());
+        assertEquals(List.of("HEAD"), requests);
+    }
+
+    @Test
     void redownloadsWhenRemoteIsNewer() throws IOException {
         new SourceDownloader(uri).fetch(dir, false);
         body = "new month, new puzzles".getBytes(StandardCharsets.UTF_8);

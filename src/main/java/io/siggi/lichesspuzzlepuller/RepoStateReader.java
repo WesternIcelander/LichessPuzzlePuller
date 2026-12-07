@@ -31,17 +31,7 @@ public final class RepoStateReader {
     }
 
     public static RepoState read(Path repoDir, int slotLimit) throws IOException {
-        Path manifestFile = repoDir.resolve(Manifest.FILE_NAME);
-        Manifest manifest;
-        if (Files.exists(manifestFile)) {
-            try {
-                manifest = Manifest.parse(Files.readString(manifestFile, StandardCharsets.UTF_8), slotLimit);
-            } catch (IllegalArgumentException e) {
-                throw new IOException(e.getMessage(), e);
-            }
-        } else {
-            manifest = Manifest.empty();
-        }
+        Manifest manifest = readManifest(repoDir, slotLimit);
 
         SortedMap<Integer, SlotFile> files = new TreeMap<>();
         for (Band band : manifest.bands()) {
@@ -87,6 +77,17 @@ public final class RepoStateReader {
      * Reads every {@code daily/YYYY.txt} file, whatever the manifest's {@code daily} line says (the validator
      * compares the two). Other names in {@code daily/} are ignored.
      */
+    /** Only {@code m.txt}, parsed; {@link Manifest#empty()} if it doesn't exist. No data file is opened. */
+    public static Manifest readManifest(Path repoDir, int slotLimit) throws IOException {
+        Path manifestFile = repoDir.resolve(Manifest.FILE_NAME);
+        if (!Files.exists(manifestFile)) return Manifest.empty();
+        try {
+            return Manifest.parse(Files.readString(manifestFile, StandardCharsets.UTF_8), slotLimit);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
     static SortedMap<Integer, DailyFile> readDaily(Path repoDir) throws IOException {
         SortedMap<Integer, DailyFile> daily = new TreeMap<>();
         Path dir = repoDir.resolve(DailyFile.DIR);

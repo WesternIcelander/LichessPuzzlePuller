@@ -2,9 +2,12 @@ package io.siggi.lichesspuzzlepuller;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 
 public class Main {
     public static void main(String[] args) {
@@ -57,6 +60,15 @@ public class Main {
     }
 
     static void run(Options options, Config config) throws IOException {
+        run(options, config, new SourceDownloader());
+    }
+
+    /**
+     * Monthly mode. Returns {@code false} if it stopped early because {@code HEAD}'s {@code Last-Modified} equals
+     * {@code m.txt}'s {@code source} timestamp (§9 step A23): then nothing is downloaded, read or written, and only
+     * the push runs (unless {@code --no-push} or {@code --dry-run}), like any other no-op.
+     */
+    static boolean run(Options options, Config config, SourceDownloader downloader) throws IOException {
         Git git = new Git(options.repositoryDir());
         // §4.2 step 5: before any download or commit.
         GitignoreGuard.Result ignore = GitignoreGuard.ensure(git, options.dryRun());
@@ -64,6 +76,26 @@ public class Main {
             System.out.println((options.dryRun() ? "Would add to .gitignore: " : "Added to .gitignore: ")
                     + String.join(" ", ignore.addedLines())
                     + (ignore.committed() ? " (committed)" : ""));
+        }
+        // §9 step A23: if m.txt was built from the DB that HEAD reports, there's nothing to do. Only m.txt is read,
+        // so a daily check costs one HEAD request, even without a local .zst.
+        SourceDownloader.Remote remote = null;
+        if (!options.offline()) {
+            Optional<Instant> built = Writer.sourceInstant(
+                    RepoStateReader.readManifest(options.repositoryDir(), config.slotLimit()).source());
+            remote = downloader.head();
+            if (built.isPresent() && built.get().equals(remote.lastModified().truncatedTo(ChronoUnit.SECONDS))) {
+                System.out.println("Source: " + remote.lastModified() + ", same as " + Manifest.FILE_NAME
+                        + "'s source; nothing to do");
+                if (options.dryRun()) {
+                    System.out.println("Commit: dry run, nothing to commit");
+                } else {
+                    Publisher.Result published = Publisher.publish(git, Publisher.commitMessage(remote.lastModified()),
+                            config.maxStagedFileSize(), options.noPush(), List.of());
+                    System.out.println("Commit: " + published.describe());
+                }
+                return false;
+            }
         }
         // §4.2: the repo itself is the state. Read it first so a broken repo fails before any download.
         RepoState state = RepoStateReader.read(options.repositoryDir(), config.slotLimit());
@@ -74,7 +106,9 @@ public class Main {
                 + state.daily().size() + " years")
                 + (state.orphanSlots().isEmpty() ? "" : ", " + state.orphanSlots().size() + " orphan slot files"));
         // §4.2 step 1: fetch the source unless it's up to date (or --offline).
-        SourceDownloader.Result source = new SourceDownloader().fetch(options.repositoryDir(), options.offline());
+        SourceDownloader.Result source = options.offline()
+                ? downloader.fetch(options.repositoryDir(), true)
+                : downloader.fetch(options.repositoryDir(), remote);
         System.out.println("Source: " + source.file().getFileName() + ", " + source.size() + " bytes, "
                 + source.lastModified() + (source.downloaded() ? " (downloaded)"
                 : options.offline() ? " (offline, local file)" : " (up to date)"));
@@ -137,10 +171,11 @@ public class Main {
         System.out.println("  total: " + plan.summary().totals());
         if (options.dryRun()) {
             System.out.println("Commit: dry run, would commit \"" + message + "\"" + (options.noPush() ? "" : " and push"));
-            return;
+            return true;
         }
         Publisher.Result published = Publisher.publish(git, message, config.maxStagedFileSize(), options.noPush());
         System.out.println("Commit: " + published.describe());
+        return true;
     }
 
     /** One line per band, with the header first. Zero counts are shown as {@code .} so changes stand out. */

@@ -12,7 +12,7 @@ import java.util.TreeSet;
  * <pre>
  * #m1
  * built 2026-12-07
- * source lichess_db_puzzle 2026-12
+ * source lichess_db_puzzle 2026-12-01T10:15:30Z
  * rating 500 549 slots 0 19
  * rating 550 599 slots 20 39 4000 4004
  * daily 2020 2026

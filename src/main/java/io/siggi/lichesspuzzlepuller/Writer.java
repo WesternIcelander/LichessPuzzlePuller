@@ -9,13 +9,15 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.YearMonth;
-import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SortedSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -30,7 +32,7 @@ import java.util.regex.Pattern;
  *   <li>Each year of daily puzzles with at least one line is written to {@code daily/YYYY.txt} (only if it changed);
  *       {@code daily/YYYY.txt} files of other years are deleted. {@code m.txt}'s {@code daily first last} line is
  *       set from those years ({@link RepoState#dailyRange()}), or left out if there are none.</li>
- *   <li>{@code m.txt} gets {@code source lichess_db_puzzle <yyyy-mm>} from the source date. Its
+ *   <li>{@code m.txt} gets {@code source lichess_db_puzzle <ISO timestamp>} from the source date. Its
  *       {@code built} date is today only if anything else changes (a data file, the bands, the source,
  *       or one of the static files); otherwise the old {@code built} line is kept, so a rerun is a no-op.</li>
  *   <li>With {@code dryRun}, the same decisions are made and reported, but nothing is written or deleted.</li>
@@ -81,9 +83,28 @@ public final class Writer {
         }
     }
 
-    /** The {@code source} value for a source file dated {@code lastModified}: {@code lichess_db_puzzle 2026-12} (UTC). */
+    /**
+     * The {@code source} value for a source file dated {@code lastModified}: the full UTC timestamp to the second,
+     * e.g. {@code lichess_db_puzzle 2026-12-01T10:15:30Z}, so a later run can tell from {@code HEAD} alone whether a
+     * new DB is out (§9 step A23).
+     */
     public static String sourceValue(Instant lastModified) {
-        return SOURCE_NAME + " " + YearMonth.from(lastModified.atZone(ZoneOffset.UTC));
+        return SOURCE_NAME + " " + DateTimeFormatter.ISO_INSTANT.format(lastModified.truncatedTo(ChronoUnit.SECONDS));
+    }
+
+    /**
+     * The source timestamp in a {@code source} value written by {@link #sourceValue(Instant)}, or empty if
+     * {@code source} is {@code null} or in another form (such as the older {@code lichess_db_puzzle 2026-12}).
+     */
+    public static Optional<Instant> sourceInstant(String source) {
+        if (source == null) return Optional.empty();
+        String[] t = source.trim().split("\\s+");
+        if (t.length != 2 || !t[0].equals(SOURCE_NAME)) return Optional.empty();
+        try {
+            return Optional.of(Instant.parse(t[1]));
+        } catch (DateTimeParseException e) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -236,7 +257,8 @@ public final class Writer {
 
                 - `m.txt`: the manifest. It starts with `#m1`, then one `key args…` line each:
                   - `built yyyy-mm-dd`: when the data last changed.
-                  - `source lichess_db_puzzle yyyy-mm`: the Lichess database release it was built from.
+                  - `source lichess_db_puzzle yyyy-mm-ddThh:mm:ssZ`: the Lichess database release it was built from
+                    (its `Last-Modified` time, UTC).
                   - `rating lo hi slots a b [c d …]`: puzzles rated `lo..hi` (inclusive) are in the data files of
                     the inclusive slot ranges `a..b`, `c..d`, …
                   - `daily first last`: the years `first..last` of daily puzzles are published (see below).
