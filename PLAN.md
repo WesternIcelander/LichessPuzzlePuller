@@ -164,7 +164,8 @@ published puzzle lives. No separate state file can drift out of sync.
      rename it atomically, and **set the file's mtime to `Last-Modified`**, so the next HEAD comparison is exact.
      An interrupted download never looks complete.
    - Decompress to `lichess_db_puzzle.csv` (via `.part` + rename) only if the CSV is missing or
-     older than the `.zst`. Use a pure-Java zstd decoder (e.g. `io.airlift:aircompressor`), so nothing
+     its mtime differs from the `.zst`'s (the CSV gets the `.zst`'s mtime). Skippable zstd frames are
+     dropped before decoding (the Lichess file has them). Use a pure-Java zstd decoder (e.g. `io.airlift:aircompressor`), so nothing
      native is needed and it runs the same on macOS and in a GitHub Action.
    - Send a plain tool User-Agent (`LichessPuzzlePuller`) with no personal contact details.
    - Flag `--offline` to use the local files without the HEAD request.
@@ -305,8 +306,20 @@ its tests passing. The sections referenced hold the details.
         summary, so "writes nothing" (step 10) means nothing in the published output.
       - Checked for real: the first run re-downloaded the 311 MB file (the local copy's mtime was the
         earlier manual download time) in about 1.5 min with no progress output. The rerun only sent the HEAD.
-- [ ] **4. Decompression.** `.zst` → `lichess_db_puzzle.csv` via `.part` + rename, only if the CSV is
+- [x] **4. Decompression.** `.zst` → `lichess_db_puzzle.csv` via `.part` + rename, only if the CSV is
       missing or older than the `.zst`.
+      - Done in `6a3bcec`: `Decompressor.ensure(repoDir, zst)` runs in `Main.run` after the download
+        (also with `--offline` and `--dry-run`). It streams through aircompressor's `ZstdInputStream` into
+        `lichess_db_puzzle.csv.part`, sets the `.part`'s mtime to the `.zst`'s, then renames atomically.
+        A corrupt or truncated `.zst` deletes the `.part` and keeps the old CSV.
+      - Deviation: the CSV is rebuilt when its mtime *differs* from the `.zst`'s (to the second), not only
+        when it's older. A new download gets `Last-Modified` as its mtime, which can be earlier than a CSV
+        extracted later from the previous file, so "older than" could miss it.
+      - Found on the real file: it starts with (and pzstd-style, puts before each frame) zstd **skippable
+        frames**, which aircompressor 2.0.3 rejects (`Invalid magic prefix: 184d2a50`). `SkippableFrameFilter`
+        walks the frame structure (headers, block sizes, checksum) without decoding and drops skippable frames.
+      - Checked for real: the 297 MB `.zst` decompresses to 1,182,147,689 bytes in about 3 s, byte-identical
+        (SHA-256) to the earlier `zstd` CLI extraction. The rerun skips it.
 - [ ] **5. CSV reader.** Stream the CSV into a `Puzzle` record (id, fen, moves, rating, RD, popularity,
       plays, themes) without loading 1.1 GB of text at once. Skip the header, and reject or skip rows whose
       fields contain `;` or a newline. Tests on a small fixture CSV.
