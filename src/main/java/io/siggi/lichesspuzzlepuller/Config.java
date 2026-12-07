@@ -69,7 +69,7 @@ public record Config(
                 1 * MB,
                 50,
                 200,
-                250,
+                150,
                 20,
                 new Floor(50, 200, 100),
                 List.of(

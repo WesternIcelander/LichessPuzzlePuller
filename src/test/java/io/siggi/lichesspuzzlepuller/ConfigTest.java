@@ -14,13 +14,13 @@ class ConfigTest {
         assertEquals(1_000_000L, c.maxStagedFileSize());
         assertEquals(50, c.bandWidth());
         assertEquals(200, c.fileTarget());
-        assertEquals(250, c.maxFilesPerBand());
+        assertEquals(150, c.maxFilesPerBand());
         assertEquals(20, c.minFilesPerBand());
         assertEquals(new Config.Floor(50, 200, 100), c.floor());
         assertFalse(c.relaxedFloors().isEmpty());
         assertEquals(25, c.bandDriftMargin());
         assertEquals(25, c.ratingRewriteMargin());
-        assertEquals(50_000, c.maxPuzzlesPerBand());
+        assertEquals(30_000, c.maxPuzzlesPerBand());
         assertEquals(4_000, c.minPuzzlesPerBand());
     }
 
