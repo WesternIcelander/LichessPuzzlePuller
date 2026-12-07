@@ -189,7 +189,10 @@ In the CSV, `DailyDate` is an epoch-ms timestamp. From 2020-12-17 to 2026-12-01 
   Rating and themes come from the API. **Self-check:** after the last move, the replayed position must equal the API's
   `fen` (placement, side, castling, en passant), otherwise abort. If a local CSV happens to exist and
   contains the id, its row is used instead.
-- Run every 3 h (see B3), so a rotation is picked up within about 3 h, and at most one commit per day.
+- Run **hourly** (see B3), so a rotation is picked up within about 1 h. That keeps the date we record in line with the
+  CSV's date except for rotations in the last hour before midnight UTC. At most one commit per day.
+- Lichess's rotation time (measured): about 24 h + < 1 min after the previous one 72% of the time, so it holds a time of day
+  for days, then jumps to an unrelated hour. Over the years it covers every hour of the day.
 
 ## 4. Build pipeline (this Java project)
 
@@ -690,7 +693,8 @@ its tests passing. The sections referenced hold the details.
       must equal the CSV row `V2uuI` (FEN `r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19`, moves
       `d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q`), plus edge-case positions.
 - [ ] **A22. Daily mode (`--daily`).** Runs the `.gitignore` guard (A2), then fetches, records, validates, commits and pushes (§3 Daily
-      puzzles) **without** touching the CSV/zst or `d/`. Needs a JSON parser: a small dependency or a minimal one
+      puzzles) **without** touching the CSV/zst or `d/`. It must also work in a sparse checkout where `d/` is absent: daily mode reads and
+      validates only `m.txt`'s `daily` line and `daily/`, and keeps every other `m.txt` line byte-identical. Needs a JSON parser: a small dependency or a minimal one
       for this response shape. The clock is injectable for tests. Tests with a local `HttpServer`: a new day appends,
       the same id is a no-op, a day that already has a line is a no-op, and the year rollover (Dec 31 → Jan 1 UTC) makes a new file and updates the manifest line.
 - [ ] **A23. Skip the monthly run without a local `.zst`.** Store the full `Last-Modified` timestamp in `m.txt`
@@ -710,7 +714,8 @@ its tests passing. The sections referenced hold the details.
       as one of its static files, so only the tool commits there. The workflow lives in **ChessPuzzles** itself, because GitHub
       disables schedules in repos with no activity for 60 days, and the daily commits keep this one active. It checks out
       LichessPuzzlePuller (public) and builds the jar, then:
-      - every 3 h (`cron: '17 */3 * * *'`): `--daily`,
+      - hourly (`cron: '17 * * * *'`): `--daily`, with a sparse, shallow checkout of only `daily/`, `m.txt` and
+        `.gitignore`, so it doesn't fetch the 200 MB of `d/` each hour. The tool must work with `d/` absent in daily mode.
       - once a day: monthly mode (exits after a HEAD request unless a new DB is out, A23),
       - `permissions: contents: write`, pushing with `GITHUB_TOKEN`, with one run at a time (`concurrency`).
       Verify a manual `workflow_dispatch` run, and that Pages redeploys after the bot's push. The workflow file
