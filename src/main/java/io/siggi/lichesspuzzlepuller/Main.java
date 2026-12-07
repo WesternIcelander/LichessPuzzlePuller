@@ -93,6 +93,12 @@ public class Main {
         Writer.Result written = Writer.write(options.repositoryDir(), plan.state(),
                 Writer.sourceValue(source.lastModified()), LocalDate.now(ZoneOffset.UTC), options.dryRun());
         System.out.println("Output: " + written.describe());
+        // §4.2 step 7: validate before committing; any failure aborts. --dry-run checks the plan in memory.
+        Validator.Result valid = options.dryRun()
+                ? Validator.validatePlanned(git, plan.state(), written.manifest(), config)
+                : Validator.validateRepo(git, config);
+        for (String w : valid.warnings()) System.out.println("Warning: " + w);
+        System.out.println("Validated" + (options.dryRun() ? " (planned)" : "") + ": " + valid.describe());
         // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
     }
 
