@@ -154,16 +154,25 @@ aren't published yet simply don't exist. `m.txt` gets a new key, `daily 2020 202
 date, so the prefab can find a day by binary search over the split lines, parsing only the matching line.
 Older prefabs ignore it.
 
-**Line format:** the same as puzzle lines, with the day added at the very left:
+**Line format:** the same as puzzle lines, with the UTC date and the UTC publish time added at the very left:
 
 ```
 #d1
-2026-12-07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;advancedPawn advantage clearance endgame long pin promotion
+2026-12-07;17:49:07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;advancedPawn advantage clearance endgame long pin promotion
 ```
-- The day is a full UTC date (`YYYY-MM-DD`). Lines are sorted by day, with no blank lines.
+- `date;time;id;fen;moves;rating;themes`. The **date stays left-most**, so the prefab can cut at the first `;` and
+  compare the date without parsing the rest.
+- The date is a full UTC date (`YYYY-MM-DD`), and the time is UTC `HH:MM:SS`, when the puzzle became the daily.
+  Lines are sorted by date then time, with no blank lines. (Nothing is published yet, so the header stays `#d1`.)
+- **Where the time comes from:**
+  - **History (CSV):** exact, from `DailyDate` (epoch ms, truncated to the second).
+  - **Daily mode:** the time of the first hourly check that saw the puzzle, which is up to about 1 h late.
+    Next month's CSV gives the exact timestamp. If its UTC date equals the recorded date, the time is corrected to
+    the exact one. If the dates differ (a switch just before midnight), the line is kept as recorded.
 - FEN, moves, rating and themes have the same meaning as in `d/` (FEN before the setup move; moves[0] is the setup move).
 - A day can have **no line** (Lichess didn't rotate that day, or a run was missed) or, rarely, **more than one**
-  (history has 33 such days). The prefab should show the last line of a day, or the nearest earlier day if it has none.
+  (history has 33 such days). The prefab should show the last line of a day (the latest time), or the nearest
+  earlier day if it has none.
 
 **What Lichess does (measured):** the daily rotates roughly every 24 h at a drifting time, not at midnight.
 In the CSV, `DailyDate` is an epoch-ms timestamp. From 2020-12-17 to 2026-12-01 there are 1,839 dailies on
@@ -732,7 +741,10 @@ its tests passing. The sections referenced hold the details.
       exists, otherwise write a minimal one. Tests: a saved `/api/puzzle/daily` response (fixture) whose result
       must equal the CSV row `V2uuI` (FEN `r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19`, moves
       `d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q`), plus edge-case positions.
-- [ ] **A22. Daily mode (`--daily`).** Runs the `.gitignore` guard (A2), then fetches, records, validates, commits and pushes (§3 Daily
+- [ ] **A22. Daily mode (`--daily`).** **First, add the time field** (§3 Daily puzzles; this came after A19/A20
+      were built): lines become `date;time;id;fen;moves;rating;themes`, with the date left-most. Update the daily model,
+      reader, writer and validator (time is `HH:MM:SS`, sorted by date then time) and the CSV history (exact time from
+      `DailyDate`, and the correction rule for times recorded by daily mode). Update the tests. **Then daily mode:** Runs the `.gitignore` guard (A2), then fetches, records, validates, commits and pushes (§3 Daily
       puzzles) **without** touching the CSV/zst or `d/`. It must also work in a sparse checkout where `d/` is absent: daily mode reads and
       validates only `m.txt`'s `daily` line and `daily/`, and keeps every other `m.txt` line byte-identical. Needs a JSON parser: a small dependency or a minimal one
       for this response shape. The clock is injectable for tests. Tests with a local `HttpServer`: a new day appends,
