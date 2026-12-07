@@ -7,6 +7,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -27,7 +28,9 @@ import java.util.stream.StreamSupport;
  * line breaks) are handled so that such rows are parsed correctly and then skipped.
  * <p>
  * A row is <b>skipped</b> (counted in {@link #skipped()}, never thrown) if it has too few fields,
- * a used text field is empty or contains {@code ;}, {@code \n} or {@code \r}, or a number doesn't parse.
+ * a used text field is empty or contains {@code ;}, {@code \n} or {@code \r}, or a number doesn't parse
+ * (including a non-empty {@code DailyDate}, which must be a non-negative epoch-ms timestamp). {@code DailyDate} is
+ * optional: no such column, an empty value or a row that ends before it means the puzzle was never the daily.
  * A missing or incomplete header, or an unterminated quote at end of file, is an {@link IOException}.
  */
 public final class PuzzleCsvReader implements Closeable {
@@ -39,12 +42,16 @@ public final class PuzzleCsvReader implements Closeable {
     public static final String COL_POPULARITY = "Popularity";
     public static final String COL_PLAYS = "NbPlays";
     public static final String COL_THEMES = "Themes";
+    /** Optional: epoch ms of the day the puzzle was the Lichess daily, empty if never. */
+    public static final String COL_DAILY = "DailyDate";
 
     /** How many skip reasons are kept for reporting. */
     static final int MAX_SKIP_SAMPLES = 10;
 
     private final BufferedReader in;
     private final int iId, iFen, iMoves, iRating, iRd, iPopularity, iPlays, iThemes;
+    /** -1 if the header has no {@code DailyDate} column. */
+    private final int iDaily;
     private final int minFields;
     private long lineNumber; // physical lines read so far, header included
     private long rows;
@@ -66,8 +73,10 @@ public final class PuzzleCsvReader implements Closeable {
         iPopularity = column(header, COL_POPULARITY);
         iPlays = column(header, COL_PLAYS);
         iThemes = column(header, COL_THEMES);
+        iDaily = header.indexOf(COL_DAILY);
         minFields = 1 + Math.max(Math.max(Math.max(iId, iFen), Math.max(iMoves, iRating)),
                 Math.max(Math.max(iRd, iPopularity), Math.max(iPlays, iThemes)));
+        // A row may end before DailyDate (it's the last column and often empty); a missing field means no daily.
     }
 
     public static PuzzleCsvReader open(Path csv) throws IOException {
@@ -105,7 +114,8 @@ public final class PuzzleCsvReader implements Closeable {
                             Integer.parseInt(fields.get(iRd)),
                             Integer.parseInt(fields.get(iPopularity)),
                             Integer.parseInt(fields.get(iPlays)),
-                            fields.get(iThemes));
+                            fields.get(iThemes),
+                            dailyDate(fields));
                 } catch (NumberFormatException e) {
                     reason = "bad number (" + e.getMessage() + ")";
                 }
@@ -172,6 +182,15 @@ public final class PuzzleCsvReader implements Closeable {
     @Override
     public void close() throws IOException {
         in.close();
+    }
+
+    private Instant dailyDate(List<String> fields) {
+        if (iDaily < 0 || iDaily >= fields.size()) return null;
+        String v = fields.get(iDaily);
+        if (v.isEmpty()) return null;
+        long ms = Long.parseLong(v);
+        if (ms < 0) throw new NumberFormatException(COL_DAILY + " is negative: " + v);
+        return Instant.ofEpochMilli(ms);
     }
 
     private String check(List<String> fields) {

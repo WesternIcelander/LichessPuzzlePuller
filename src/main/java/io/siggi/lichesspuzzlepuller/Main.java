@@ -81,23 +81,32 @@ public class Main {
         }
         // §4.2 steps 3–4: keep, remove, move and fill, in one more pass over the CSV.
         Planner planner = new Planner(state, bands, config);
-        PuzzleCsvReader.Counts counts = PuzzleCsvReader.forEach(csv.file(), planner::add);
+        // §3 Daily puzzles: the daily history comes from the same pass.
+        DailyHistory history = new DailyHistory(state, Puzzle.utcDay(source.lastModified()), config);
+        PuzzleCsvReader.Counts counts = PuzzleCsvReader.forEach(csv.file(), p -> {
+            planner.add(p);
+            history.add(p);
+        });
         if (!state.bands().isEmpty()) {
             System.out.println("Read " + counts.puzzles() + " puzzles (" + counts.skipped() + " skipped)");
             for (String s : counts.skipSamples()) System.out.println("  skipped " + s);
         }
         Planner.Plan plan = planner.finish();
+        DailyHistory.Result daily = history.finish();
+        RepoState newState = plan.state().withDaily(daily.daily());
         System.out.println("Plan: " + plan.summary().totals());
         System.out.println("Plan: " + plan.changedSlots().size() + " slot files change"
                 + (plan.manifestChanged() ? ", bands/slots change" : "")
                 + (plan.summary().outsideBands() == 0 ? "" : ", " + plan.summary().outsideBands() + " puzzles rated outside every band"));
+        System.out.println("Daily: " + daily.summary().describe() + "; now " + newState.dailyIndex().size()
+                + " daily puzzles" + (daily.changed() ? "" : " (unchanged)"));
         // §4.2 step 6: write only what changed, delete retired slot files. --dry-run writes nothing.
-        Writer.Result written = Writer.write(options.repositoryDir(), plan.state(),
+        Writer.Result written = Writer.write(options.repositoryDir(), newState,
                 Writer.sourceValue(source.lastModified()), LocalDate.now(ZoneOffset.UTC), options.dryRun());
         System.out.println("Output: " + written.describe());
         // §4.2 step 7: validate before committing; any failure aborts. --dry-run checks the plan in memory.
         Validator.Result valid = options.dryRun()
-                ? Validator.validatePlanned(git, plan.state(), written.manifest(), config)
+                ? Validator.validatePlanned(git, newState, written.manifest(), config)
                 : Validator.validateRepo(git, config);
         for (String w : valid.warnings()) System.out.println("Warning: " + w);
         System.out.println("Validated" + (options.dryRun() ? " (planned)" : "") + ": " + valid.describe());

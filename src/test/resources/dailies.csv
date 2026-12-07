@@ -1,0 +1,13 @@
+PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate
+dly01,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1500,75,90,1000,endgame short,https://lichess.org/x,,1608181800000
+dly02,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1600,75,90,1000,endgame,https://lichess.org/x,,1608268260000
+plain,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1700,75,90,1000,endgame,https://lichess.org/x,,
+dly04,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1800,75,90,1000,endgame,https://lichess.org/x,,1608508799999
+dly03,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1900,75,90,1000,endgame,https://lichess.org/x,,1608422400000
+dly05,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,2000,75,90,1000,endgame,https://lichess.org/x,,1608508800000
+dly06,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1400,75,-5,3,endgame,https://lichess.org/x,,1609457400000
+dly08,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1300,75,90,1000,endgame,https://lichess.org/x,,1609502400000
+dly07,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1200,75,90,1000,endgame,https://lichess.org/x,,1609461000000
+short,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1100,75,90,1000,endgame,https://lichess.org/x
+baddy,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1100,75,90,1000,endgame,https://lichess.org/x,,soon
+dly09,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1000,75,90,1000,endgame,https://lichess.org/x,,1609668000000
