@@ -458,9 +458,27 @@ its tests passing. The sections referenced hold the details.
         (9,842 data files) in about 10 s, **245 MB** of data (about 25 KB per 200-line file, above §3's
         ~18 KB estimate, since lines average ~125 bytes); the rerun wrote and deleted nothing. Size to review
         in step 13 along with the file count.
-- [ ] **11. Validator (§4.2 step 7).** Every manifest slot exists, parses, and is < the slot limit. No
+- [x] **11. Validator (§4.2 step 7).** Every manifest slot exists, parses, and is < the slot limit. No
       duplicate ids. File size limits are respected. No staged file is over 1 MB. Abort before committing on any
       failure.
+      - Done in `f092be3`: `Validator.validateRepo(git, config)` runs in `Main.run` after the writer and throws a
+        `ValidationException` (an `IOException`, so exit 1) listing every problem (the message shows the first 20).
+        It re-reads the repo with `RepoStateReader` (`m.txt` parses, every slot < the limit, every band slot exists
+        and parses as `#v1`, no duplicate id), and also fails on a `d/NNNNN.txt` the manifest doesn't list, or a
+        slot of another manifest key that is missing or doesn't start with a `#` format line (§3 rule 4).
+      - Sizes: the published files are what `git add -A` would stage (`git ls-files --cached --others
+        --exclude-standard`, so the gitignored CSV/zst don't count). Each must be ≤ `maxStagedFileSize` (1 MB) and
+        their total ≤ `publishedSizeBudget` (500 MB). `git count-objects -v`'s `size-pack` over
+        `packedSizeWarning` (700 MB) prints a warning only.
+      - `Validator.checkStaged(git, max)` checks every blob in the index (`git ls-files -s` + one `git cat-file
+        --batch-check`), i.e. what the commit will contain. It isn't called yet: step 12 must call it after
+        `git add` and before `git commit`. `Git` gained a `run(byte[] stdin, …)` overload for it.
+      - `--dry-run` writes nothing, so it runs `Validator.validatePlanned` instead: the planned manifest and every
+        band slot file are formatted, parsed back and compared, with the same limit, size, budget and duplicate checks
+        on the formatted bytes (other keys' slots are checked on disk). Its file count leaves out `.gitignore`.
+      - Checked on the real CSV (first build in a scratch git repo, not `repository/`): validation passes with
+        9,842 slot files, 1,966,090 puzzles, 9,847 published files, 254.3 MB; the whole run takes about 15 s.
+        The rerun is still a no-op and validates the same.
 - [ ] **12. Commit and push (§4.2 step 8).** `git add` the output, then one commit on top
       (`Update puzzles from Lichess DB <yyyy-mm>`) and `git push`, unless `--no-push`. Print the
       per-band summary. Never force-push.
