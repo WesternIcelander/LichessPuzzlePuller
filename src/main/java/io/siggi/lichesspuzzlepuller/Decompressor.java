@@ -21,7 +21,7 @@ import java.time.temporal.ChronoUnit;
  * the Lichess file contains and aircompressor rejects) are dropped by {@link SkippableFrameFilter}.
  * The output is written to {@value #PART_FILE_NAME} and renamed atomically into place, so an
  * interrupted run never leaves a CSV that looks complete. The CSV gets the {@code .zst}'s mtime, and it is only rebuilt when it's
- * missing or its mtime differs from the {@code .zst}'s (to the second).
+ * missing or its mtime is older than the {@code .zst}'s (to the second).
  */
 public final class Decompressor {
     public static final String FILE_NAME = "lichess_db_puzzle.csv";
@@ -71,10 +71,10 @@ public final class Decompressor {
         return new Result(csv, Files.size(csv), true);
     }
 
-    /** Whether {@code csv} exists and its mtime equals {@code zstModified} (to the second). */
+    /** Whether {@code csv} exists and its mtime is not older than {@code zstModified} (to the second). */
     static boolean isUpToDate(Path csv, Instant zstModified) throws IOException {
         if (!Files.isRegularFile(csv)) return false;
         Instant local = Files.getLastModifiedTime(csv).toInstant().truncatedTo(ChronoUnit.SECONDS);
-        return local.equals(zstModified.truncatedTo(ChronoUnit.SECONDS));
+        return !local.isBefore(zstModified.truncatedTo(ChronoUnit.SECONDS));
     }
 }

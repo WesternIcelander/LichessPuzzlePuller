@@ -107,14 +107,22 @@ class DecompressorTest {
     }
 
     @Test
-    void redecompressesWhenCsvMtimeDiffersEvenIfNewer() throws IOException {
-        // A newly downloaded .zst gets Last-Modified as its mtime, which can be earlier than
-        // a CSV decompressed (with the current time) from an older source.
+    void skipsWhenCsvIsNewer() throws IOException {
         writeZst(CSV, ZST_TIME);
-        Files.writeString(csv(), "from an older source, extracted later");
+        Files.writeString(csv(), "newer than the zst");
         Files.setLastModifiedTime(csv(), FileTime.from(ZST_TIME.plusSeconds(86_400)));
-        assertTrue(Decompressor.ensure(dir, zst()).decompressed());
-        assertEquals(CSV, Files.readString(csv()));
+        Decompressor.Result r = Decompressor.ensure(dir, zst());
+        assertFalse(r.decompressed());
+        assertEquals("newer than the zst", Files.readString(csv()));
+    }
+
+    @Test
+    void subSecondDifferenceCountsAsEqual() throws IOException {
+        writeZst(CSV, ZST_TIME.plusMillis(900));
+        Files.writeString(csv(), "same second");
+        Files.setLastModifiedTime(csv(), FileTime.from(ZST_TIME));
+        assertFalse(Decompressor.ensure(dir, zst()).decompressed());
+        assertEquals("same second", Files.readString(csv()));
     }
 
     @Test

@@ -56,7 +56,7 @@ public class Main {
         System.out.println("Source: " + source.file().getFileName() + ", " + source.size() + " bytes, "
                 + source.lastModified() + (source.downloaded() ? " (downloaded)"
                 : options.offline() ? " (offline, local file)" : " (up to date)"));
-        // §4.2 step 1: decompress unless the CSV already matches the .zst.
+        // §4.2 step 1: decompress unless the CSV is at least as new as the .zst.
         if (!Decompressor.isUpToDate(options.repositoryDir().resolve(Decompressor.FILE_NAME),
                 Files.getLastModifiedTime(source.file()).toInstant())) {
             System.out.println("Decompressing " + source.file().getFileName() + "...");
