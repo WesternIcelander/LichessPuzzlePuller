@@ -117,7 +117,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
   from a different band anyway.
-- The builder places puzzles deterministically. Monthly refreshes change files minimally (§4.2).
+- The builder **shuffles** puzzles across a band's files (seeded, deterministic), so every file is an equal
+  mix of the band's quality range and ratings. Monthly refreshes change files minimally (§4.2).
 
 Other files: `index.html` (human landing page + Lichess CC0 attribution), `.nojekyll`, `README.md`.
 
@@ -130,8 +131,8 @@ Other files: `index.html` (human landing page + Lichess CC0 attribution), `.noje
 - The first line is the format header `#v1`, and every other line is one puzzle: `id;fen;moves;rating;themes`.
   The header lets the prefab reject a format it doesn't understand.
 - `;` never appears in FEN, UCI, or themes, so parsing is just `Split(';')` / `Split(' ')`.
-- An **empty line** is a hole left by a removed puzzle that couldn't be refilled yet (§4.2 steps 3–4).
-  It keeps the later lines in place. The prefab skips empty lines.
+- **No blank lines, ever.** A removed puzzle's line is deleted, and the later lines shift up. Line positions
+  carry no meaning, and the prefab picks random lines anyway.
 - `GameUrl`, `OpeningTags`, `NbPlays`, `Popularity`, `RatingDeviation`, and `DailyDate` are dropped unless the prefab
   needs them. The id can rebuild the URL as `lichess.org/training/<id>`.
 
@@ -150,8 +151,8 @@ everywhere, and `NbPlays ≥ 1000` is strict at the low end. So instead of tunin
 1. **Floor (excludes junk only):** popularity ≥ 50, plays ≥ 200, RD ≤ 100.
    This leaves about 17k–280k puzzles in every 100-pt band from 500 to 2700, and about 430 at 2800+.
 2. **Rank** what passes the floor, within each band, by a quality score (e.g. popularity, then
-   plays, then lower RD, then a seeded hash of the id as tie-break). New puzzles are taken best-first,
-   up to the band's budget (150 files × 200, see step 13).
+   plays, then lower RD, then a seeded hash of the id as tie-break). New puzzles are *chosen* best-first,
+   up to the band's budget (§6 Bands), and then *placed* into files in shuffled order, not rank order.
 3. **Thin bands** (top edge): if a band can't reach its minimum file count, relax the floor
    one step at a time (e.g. RD ≤ 120, plays ≥ 100) for that band only, and/or widen the band.
 4. All numbers live in one config (`Config.defaults()`). They're tunable, but the defaults should just work.
@@ -173,7 +174,8 @@ published puzzle lives. No separate state file can drift out of sync.
      rename it atomically, and **set the file's mtime to `Last-Modified`**, so the next HEAD comparison is exact.
      An interrupted download never looks complete.
    - Decompress to `lichess_db_puzzle.csv` (via `.part` + rename) only if the CSV is missing or
-     its mtime differs from the `.zst`'s (the CSV gets the `.zst`'s mtime). Skippable zstd frames are
+     **older than** the `.zst` (the CSV gets the `.zst`'s mtime, so a newly downloaded `.zst` with a later
+     `Last-Modified` is always newer). Skippable zstd frames are
      dropped before decoding (the Lichess file has them). Use a pure-Java zstd decoder (e.g. `io.airlift:aircompressor`), so nothing
      native is needed and it runs the same on macOS and in a GitHub Action.
    - Send a plain tool User-Agent (`LichessPuzzlePuller`) with no personal contact details.
@@ -189,9 +191,10 @@ published puzzle lives. No separate state file can drift out of sync.
      changed by ≥ a threshold (e.g. 25 pts). Lichess nudges most puzzle ratings every month, and
      rewriting all of them would make every file change. The prefab's adaptive rating tolerates
      slightly stale puzzle ratings. FEN, moves, and themes are rewritten if Lichess changed them.
-4. **Fill holes:** for each band, take the best-ranked eligible puzzles that aren't yet published,
-   and put them **into the holes in place** (same line position), then top up files below target size.
-   Only if the band is still under budget, allocate a new file from the free slot range.
+4. **Fill:** removed puzzles' lines are deleted (lines shift; no blank lines). For each band, choose the
+   best-ranked eligible puzzles that aren't yet published, and place them into files below the target size
+   (about 200) in seeded-random order, so new puzzles spread across the band's files rather than piling
+   into one. Only if the band is still under its file budget, allocate a new file from the free slot range.
 5. **Keep the source data out of git:** at startup, before any download or commit, the tool
    checks `repository/.gitignore` for the exact lines `/*.csv`, `/*.zst` and `/*.part`:
    - Any missing lines are appended (the file is created if absent). Existing lines are kept as they are.
@@ -248,7 +251,11 @@ Options:
 - **Updates:** monthly, incremental, with minimal diffs, as a new commit on top (§4.2). No force-push.
 - **Quality:** a hard floor plus per-band ranking (§4.1). The floor governs staying, and the rank governs entry.
 - **Slots:** 40000 (`d/00000.txt … d/39999.txt`). No overflow repo. Stay within GitHub's size limits.
-- **Bands:** 50 pts wide, wider at the edges, with 150 files max (raised later if wanted; lowering doesn't shrink a band) and about 20 min per band.
+- **Bands:** 50 pts wide, wider at the edges. Files per band is **not** a fixed cap. Bands average about
+  150 files, allocated in proportion to each band's eligible supply, so dense bands get more. There's a
+  **hard cap of 300** files and a minimum of about 20 per band.
+- **Files:** about 200 puzzles each, shuffled across the band's files. No blank lines. Lines may shift.
+- **CSV rebuild:** only when the CSV is missing or older than the `.zst`.
 - **Margins:** 25 pts for band drift, and 25 pts for rewriting a stored rating.
 - **Retired slots:** deleted right away. The prefab doesn't keep the manifest between sessions, and it treats a
   missing file by playing from an already-loaded file while it refreshes the manifest in the background.
@@ -518,6 +525,26 @@ its tests passing. The sections referenced hold the details.
         CSV rows; every line's rating is inside its band, no duplicate ids, no holes. Within a band, files are filled
         best-ranked first, so `d/00000` holds the band's most popular puzzles. All of `350–399` is rated 399.
       - Rerun: `kept 1299556`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `666f53c`.
+- [ ] **13a. No blank lines.** The planner deletes a removed puzzle's line (later lines shift) instead of
+      leaving a hole. The writer never writes blank lines, and the validator and the repo state reader reject
+      them. Remove hole tracking and the `holes` summary column. Update the tests: a deleted puzzle's line
+      disappears, and the replacement goes wherever the fill step places it.
+- [ ] **13b. Shuffle placement.** On the first build, place each band's chosen puzzles into its files in a
+      seeded-random order (the selection is still best-ranked, §4.1). On updates, new puzzles go into
+      files below the target size in seeded-random order (§4.2 step 4). Deterministic for the same input. Test that a band's
+      files have similar average popularity and rating spread, and that a rerun is still a no-op.
+- [ ] **13c. Files per band as an average.** Replace the 150 hard cap with: a target average of about 150 files
+      per band (config), allocated in proportion to each band's eligible supply (puzzles passing its floor).
+      Re-normalize after clamping to the minimum of about 20 and the **hard cap of 300**. A published band's budget only grows;
+      it never forces removals. Tests for the allocation (proportional, clamped, about the right total).
+- [ ] **13d. CSV rebuild only when older.** `Decompressor` rebuilds the CSV only if it is missing or its mtime is
+      **older** than the `.zst`'s, and still sets the CSV's mtime to the `.zst`'s. Update the tests and the step 4 notes.
+- [ ] **13e. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
+      reset `repository/` to no commits (`git -C repository update-ref -d HEAD`; this is a reset, not a commit)
+      and delete the generated files (`m.txt`, `d/`, `index.html`, `README.md`, `.nojekyll`). Keep `.gitignore`
+      and the CSV/zst. Run the full build with `--offline --no-push`. Review the files per band, total size
+      (budget 500 MB), files with no blank lines, and the quality mix across a band's files.
+      Rerun and confirm nothing changes.
 - [ ] **14. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
