@@ -222,10 +222,11 @@ public final class Writer {
                   - `fen` is the position before the opponent's move, and `moves` (UCI, space-separated) start
                     with that move. The player solves from the second move on.
                   - `themes` are space-separated Lichess puzzle themes.
-                  - An empty line is a removed puzzle. Skip it.
+                  - There are no blank lines. The number of puzzles per file varies, so count the lines.
                 - Slots the manifest doesn't list don't exist.
 
-                Data files are updated in place each month. A puzzle keeps its line unless it's removed.
+                Data files are updated in place each month. Removed puzzles' lines are deleted, so line
+                positions can shift; they carry no meaning.
 
                 ## Credits
 

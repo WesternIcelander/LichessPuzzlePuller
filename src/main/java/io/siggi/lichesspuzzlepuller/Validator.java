@@ -270,7 +270,6 @@ public final class Validator {
         Map<String, Integer> seen = new HashMap<>();
         for (SlotFile f : files.values()) {
             for (StoredPuzzle p : f.lines()) {
-                if (p == null) continue;
                 Integer prev = seen.putIfAbsent(p.id(), f.slot());
                 if (prev != null) {
                     problems.add("puzzle " + p.id() + " appears twice: " + SlotFile.fileName(prev)

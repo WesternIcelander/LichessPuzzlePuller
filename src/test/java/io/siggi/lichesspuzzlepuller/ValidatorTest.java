@@ -103,6 +103,14 @@ class ValidatorTest {
     }
 
     @Test
+    void blankLineFails() throws IOException {
+        writeSample();
+        writeThemeSlot();
+        Files.writeString(dir.resolve("d/00002.txt"), "#v1\n" + p("000bA", 560).toLine() + "\n\n" + p("000bB", 570).toLine() + "\n");
+        assertTrue(messageOf(() -> Validator.validateRepo(git, Config.defaults())).contains("d/00002.txt line 3: blank line"));
+    }
+
+    @Test
     void slotAtOrAboveLimitFails() throws IOException {
         writeSample();
         writeThemeSlot();

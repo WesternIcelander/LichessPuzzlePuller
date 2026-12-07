@@ -42,7 +42,7 @@ class PlannerTest {
     }
 
     private static List<String> ids(SlotFile f) {
-        return f.lines().stream().map(sp -> sp == null ? null : sp.id()).toList();
+        return f.lines().stream().map(StoredPuzzle::id).toList();
     }
 
     @Test
@@ -124,7 +124,7 @@ class PlannerTest {
     }
 
     @Test
-    void deletedPuzzleHoleIsRefilledAtTheSameLine() {
+    void deletedPuzzleLineDisappearsAndTheReplacementIsAppended() {
         List<Puzzle> in = concat(band("a", 1500, 20), band("b", 1600, 7));
         RepoState first = Planner.plan(RepoState.empty(), TWO_BANDS, in, CONFIG).state();
         RepoState.Location gone = first.index().get("a05");
@@ -134,12 +134,15 @@ class PlannerTest {
         next.removeIf(p -> p.id().equals("a05"));
         Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, CONFIG);
         SlotFile f = plan.state().files().get(1);
-        assertEquals("a12", f.lines().get(1).id()); // the best unpublished candidate
+        // a05's line is gone, later lines shifted up, and the best unpublished candidate tops the file up.
+        List<String> expected = new ArrayList<>(ids(first.files().get(1)));
+        expected.remove("a05");
+        expected.add("a12");
+        assertEquals(expected, ids(f));
+        assertEquals(List.of("a04", "a06", "a07", "a12"), ids(f));
+        assertEquals(new RepoState.Location(1, 1, in.get(6).rating()), plan.state().index().get("a06"));
         assertEquals(Set.of(1), plan.changedSlots());
         assertFalse(plan.manifestChanged());
-        List<String> before = new ArrayList<>(ids(first.files().get(1)));
-        before.set(1, "a12");
-        assertEquals(before, ids(f));
         Planner.BandSummary s = plan.summary().bands().getFirst();
         assertEquals(1, s.removedGone());
         assertEquals(1, s.added());
@@ -147,20 +150,20 @@ class PlannerTest {
     }
 
     @Test
-    void unfilledHolesStayInPlaceAndTrailingOnesAreTrimmed() {
+    void removedLinesAreDeletedAndNewPuzzlesGoAtTheEnd() {
         List<Puzzle> in = band("a", 1500, 7); // files: a00-a03, a04-a06
         RepoState first = Planner.plan(RepoState.empty(), TWO_BANDS, in, CONFIG).state();
         List<Puzzle> next = new ArrayList<>(in);
         next.removeIf(p -> p.id().equals("a01") || p.id().equals("a06"));
         Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, CONFIG);
-        assertEquals(java.util.Arrays.asList("a00", null, "a02", "a03"), ids(plan.state().files().get(0)));
+        assertEquals(List.of("a00", "a02", "a03"), ids(plan.state().files().get(0)));
         assertEquals(List.of("a04", "a05"), ids(plan.state().files().get(1)));
-        assertEquals(1, plan.summary().bands().getFirst().holes());
-        // A new puzzle later fills the hole first.
+        for (SlotFile f : plan.state().files().values()) assertFalse(f.format().contains("\n\n"));
+        // A new puzzle later tops up the first short file, at its end.
         List<Puzzle> later = new ArrayList<>(next);
         later.add(p("new", 1510, 50));
         Planner.Plan plan2 = Planner.plan(plan.state(), TWO_BANDS, later, CONFIG);
-        assertEquals("new", plan2.state().files().get(0).lines().get(1).id());
+        assertEquals(List.of("a00", "a02", "a03", "new"), ids(plan2.state().files().get(0)));
         assertEquals(Set.of(0), plan2.changedSlots());
     }
 
@@ -172,7 +175,7 @@ class PlannerTest {
         Puzzle a2 = in.get(2);
         next.set(2, new Puzzle(a2.id(), a2.fen(), a2.moves(), a2.rating(), a2.ratingDeviation(), 10, a2.plays(), a2.themes()));
         Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, CONFIG);
-        assertNull(plan.state().files().get(0).lines().get(2));
+        assertEquals(List.of("a00", "a01", "a03"), ids(plan.state().files().get(0)));
         assertEquals(1, plan.summary().bands().getFirst().removedBelowFloor());
         assertFalse(plan.state().index().containsKey("a02"));
     }
@@ -192,8 +195,7 @@ class PlannerTest {
         int lowerSlot = first.index().get("a03").slot();
         int upperSlot = first.index().get("b05").slot();
         List<String> lower = new ArrayList<>(ids(first.files().get(lowerSlot)));
-        lower.set(3, null);
-        while (lower.getLast() == null) lower.removeLast();
+        lower.remove("a03");
         assertEquals(lower, ids(s.files().get(lowerSlot)));
         List<String> upper = new ArrayList<>(ids(first.files().get(upperSlot)));
         upper.add("a03"); // the upper band's last file was short: topped up

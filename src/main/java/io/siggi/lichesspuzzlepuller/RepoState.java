@@ -64,7 +64,6 @@ public record RepoState(Manifest manifest, SortedMap<Integer, SlotFile> files, S
             List<StoredPuzzle> lines = f.lines();
             for (int i = 0; i < lines.size(); i++) {
                 StoredPuzzle p = lines.get(i);
-                if (p == null) continue;
                 Location prev = out.putIfAbsent(p.id(), new Location(f.slot(), i, p.rating()));
                 if (prev != null) {
                     throw new IllegalArgumentException("puzzle " + p.id() + " appears twice: "

@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,9 +44,9 @@ class RepoStateReaderTest {
                 List.of("theme mateIn2 slots 1000 1001", "notice hello world"));
         Map<Integer, SlotFile> files = new TreeMap<>();
         files.put(0, new SlotFile(0, List.of(p("00008", 510), p("0000D", 549))));
-        files.put(1, new SlotFile(1, Arrays.asList(p("0009B", 520), null, p("000aY", 500))));
+        files.put(1, new SlotFile(1, List.of(p("0009B", 520), p("000aY", 500))));
         files.put(2, new SlotFile(2, List.of(p("000bA", 560))));
-        files.put(3, new SlotFile(3, Arrays.asList(p("000cC", 575), null)));
+        files.put(3, new SlotFile(3, List.of(p("000cC", 575))));
         files.put(4000, new SlotFile(4000, List.of()));
         return new RepoState(m, new TreeMap<>(files), new TreeSet<>());
     }
@@ -89,7 +88,7 @@ class RepoStateReaderTest {
                 theme mateIn2 slots 1000 1001
                 notice hello world
                 """, Files.readString(dir.resolve("m.txt")));
-        assertEquals("#v1\n" + p("0009B", 520).toLine() + "\n\n" + p("000aY", 500).toLine() + "\n",
+        assertEquals("#v1\n" + p("0009B", 520).toLine() + "\n" + p("000aY", 500).toLine() + "\n",
                 Files.readString(dir.resolve("d/00001.txt")));
 
         RepoState s = RepoStateReader.read(dir, LIMIT);
@@ -98,7 +97,7 @@ class RepoStateReaderTest {
         Map<String, RepoState.Location> idx = s.index();
         assertEquals(List.of("00008", "0000D", "0009B", "000aY", "000bA", "000cC"), new ArrayList<>(idx.keySet()));
         assertEquals(new RepoState.Location(0, 1, 549), idx.get("0000D"));
-        assertEquals(new RepoState.Location(1, 2, 500), idx.get("000aY")); // after the hole on line 1
+        assertEquals(new RepoState.Location(1, 1, 500), idx.get("000aY"));
         assertEquals(2, s.files().get(1).puzzleCount());
         assertEquals(0, s.files().get(4000).puzzleCount());
     }
@@ -189,8 +188,16 @@ class RepoStateReaderTest {
         e = assertThrows(IOException.class, () -> RepoStateReader.read(dir, LIMIT));
         assertTrue(e.getMessage().contains("must not be empty"), e.getMessage());
 
+        Files.writeString(dir.resolve("d/00000.txt"), "#v1\na;b;c;1500;t\n\nz;b;c;1505;t\n");
+        e = assertThrows(IOException.class, () -> RepoStateReader.read(dir, LIMIT));
+        assertTrue(e.getMessage().contains("d/00000.txt line 3: blank line"), e.getMessage());
+
+        Files.writeString(dir.resolve("d/00000.txt"), "#v1\na;b;c;1500;t\n\n");
+        e = assertThrows(IOException.class, () -> RepoStateReader.read(dir, LIMIT));
+        assertTrue(e.getMessage().contains("d/00000.txt line 3: blank line"), e.getMessage());
+
         Files.writeString(dir.resolve("d/00000.txt"), "#v1\na;b;c;1500;t\n");
-        Files.writeString(dir.resolve("d/00001.txt"), "#v1\n\na;b;c;1510;t\n");
+        Files.writeString(dir.resolve("d/00001.txt"), "#v1\nz;b;c;1505;t\na;b;c;1510;t\n");
         e = assertThrows(IOException.class, () -> RepoStateReader.read(dir, LIMIT));
         assertTrue(e.getMessage().contains("puzzle a appears twice: d/00000.txt line 2 and d/00001.txt line 3"), e.getMessage());
     }

@@ -20,17 +20,16 @@ import java.util.TreeSet;
  * computes the new state with as few line changes as possible.
  * <ul>
  *   <li>A published puzzle that is gone from the source, or now fails its band's floor, is removed,
- *       leaving a hole (an empty line) so later lines keep their positions.</li>
+ *       and its line is deleted: the later lines in the file shift up (there are never blank lines, §3).</li>
  *   <li>A published puzzle whose rating left its band by more than {@link Config#bandDriftMargin()} is
  *       removed and offered to the band its rating now falls in, ahead of new puzzles. This is the only
  *       reason a puzzle moves.</li>
  *   <li>Every other published puzzle stays on its line. Its stored rating is rewritten only if it changed by
  *       at least {@link Config#ratingRewriteMargin()}; FEN, moves and themes are rewritten if they changed.</li>
  *   <li>Then each band is filled up to its budget ({@link Config#maxPuzzlesPerBand()}) with its best-ranked
- *       unpublished candidates passing the band's floor: first the holes in place, then files shorter than
- *       {@link Config#fileTarget()} are topped up, and only then new slots are allocated (the lowest free
+ *       unpublished candidates passing the band's floor: first files shorter than {@link Config#fileTarget()}
+ *       are topped up (new lines go at the end), and only then new slots are allocated (the lowest free
  *       slot numbers, appended to the band's slot list).</li>
- *   <li>Trailing holes are dropped (nothing after them can move); holes inside a file stay empty lines.</li>
  * </ul>
  * Each band's floor is the strictest level of {@link Quality#levels(Config)} that leaves at least
  * {@link Config#minPuzzlesPerBand()} candidates rated inside the band (§4.1 step 3). It governs both staying
@@ -45,7 +44,7 @@ public final class Planner {
     /** Per-band counts of what changed. {@code moved*} count puzzles leaving / joining the band by drift. */
     public record BandSummary(int lo, int hi, boolean isNew, int floorLevel, int kept, int ratingUpdated,
                               int contentUpdated, int removedGone, int removedBelowFloor, int movedOut,
-                              int movedIn, int added, int newSlots, int puzzles, int files, int holes) {
+                              int movedIn, int added, int newSlots, int puzzles, int files) {
         public int removed() {
             return removedGone + removedBelowFloor;
         }
@@ -74,8 +73,7 @@ public final class Planner {
                     + ", moved " + total(BandSummary::movedIn) + " (drifted " + total(BandSummary::movedOut) + ")"
                     + ", added " + total(BandSummary::added)
                     + ", new slots " + total(BandSummary::newSlots)
-                    + "; now " + total(BandSummary::puzzles) + " puzzles in " + total(BandSummary::files) + " files"
-                    + (total(BandSummary::holes) == 0 ? "" : ", " + total(BandSummary::holes) + " holes");
+                    + "; now " + total(BandSummary::puzzles) + " puzzles in " + total(BandSummary::files) + " files";
         }
     }
 
@@ -272,17 +270,12 @@ public final class Planner {
             for (int slot : b.published.slots()) {
                 List<StoredPuzzle> out = new ArrayList<>();
                 for (StoredPuzzle old : state.files().get(slot).lines()) {
-                    if (old == null) {
-                        out.add(null);
-                        continue;
-                    }
                     Puzzle now = stayers.get(old.id());
                     if (now == null) {
+                        // Gone, or drifted (counted in movedOut): the line is deleted.
                         if (!seenPublished.contains(old.id())) b.removedGone++;
-                        out.add(null); // gone, or drifted (counted in movedOut)
                     } else if (!Quality.passes(now, floor)) {
                         b.removedBelowFloor++;
-                        out.add(null);
                     } else {
                         b.kept++;
                         int rating = old.rating();
@@ -318,20 +311,8 @@ public final class Planner {
             Candidates cands = new Candidates(drifted, fresh, placed);
 
             int count = 0;
-            for (List<StoredPuzzle> f : files) for (StoredPuzzle p : f) if (p != null) count++;
+            for (List<StoredPuzzle> f : files) count += f.size();
 
-            // Holes in place.
-            for (List<StoredPuzzle> f : files) {
-                for (int i = 0; i < f.size() && count < budget; i++) {
-                    if (f.get(i) != null) continue;
-                    Candidate c = cands.next();
-                    if (c == null) break;
-                    f.set(i, c.stored());
-                    if (c.drifted()) b.movedIn++;
-                    else b.added++;
-                    count++;
-                }
-            }
             // Top up short files.
             for (List<StoredPuzzle> f : files) {
                 while (f.size() < target && count < budget) {
@@ -361,17 +342,13 @@ public final class Planner {
                 }
             }
 
-            int holes = 0;
             for (int k = 0; k < files.size(); k++) {
-                List<StoredPuzzle> f = files.get(k);
-                while (!f.isEmpty() && f.getLast() == null) f.removeLast();
-                for (StoredPuzzle p : f) if (p == null) holes++;
-                newFiles.put(slots.get(k), new SlotFile(slots.get(k), f));
+                newFiles.put(slots.get(k), new SlotFile(slots.get(k), files.get(k)));
             }
             if (!slots.isEmpty()) newBands.add(new Band(b.lo, b.hi, slots));
             summaries.add(new BandSummary(b.lo, b.hi, b.published == null, level, b.kept, b.ratingUpdated,
                     b.contentUpdated, b.removedGone, b.removedBelowFloor, b.movedOut, b.movedIn, b.added,
-                    b.newSlots, count, slots.size(), holes));
+                    b.newSlots, count, slots.size()));
         }
 
         Manifest old = state.manifest();

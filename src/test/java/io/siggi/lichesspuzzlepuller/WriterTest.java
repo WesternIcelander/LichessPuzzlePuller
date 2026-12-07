@@ -35,7 +35,7 @@ class WriterTest {
     static RepoState sample() {
         Map<Integer, SlotFile> files = new TreeMap<>();
         files.put(0, new SlotFile(0, List.of(p("00008", 510), p("0000D", 549))));
-        files.put(1, new SlotFile(1, Arrays.asList(p("0009B", 520), null, p("000aY", 500))));
+        files.put(1, new SlotFile(1, List.of(p("0009B", 520), p("000aY", 500))));
         files.put(2, new SlotFile(2, List.of(p("000bA", 560))));
         return state(files, List.of(new Band(500, 549, List.of(0, 1)), new Band(550, 599, List.of(2))),
                 List.of("theme mateIn2 slots 7 7"));
@@ -56,7 +56,7 @@ class WriterTest {
                 rating 550 599 slots 2 2
                 theme mateIn2 slots 7 7
                 """, Files.readString(dir.resolve("m.txt")));
-        assertEquals("#v1\n" + p("0009B", 520).toLine() + "\n\n" + p("000aY", 500).toLine() + "\n",
+        assertEquals("#v1\n" + p("0009B", 520).toLine() + "\n" + p("000aY", 500).toLine() + "\n",
                 Files.readString(dir.resolve("d/00001.txt")));
         assertEquals(0, Files.size(dir.resolve(".nojekyll")));
         RepoState read = RepoStateReader.read(dir, LIMIT);
