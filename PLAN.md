@@ -116,6 +116,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
     1,299,556 puzzles. Bands 550–2399 hit the cap; the edges have 24–136 files.
   - **With proportional budgets** (average 150, cap 300, minimum 20, step A16; dry run): **7,800 files, 201 MB**,
     1,560,000 puzzles. Dense bands get up to 300 files, the edges 20–46.
+  - **Fresh first build** (step A18, in `repository/` as local commit `baef395`): the same 52 bands, **7,800 files,
+    201 MB**, 1,560,000 puzzles, every file exactly 200 lines.
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
   from a different band anyway.
@@ -599,12 +601,31 @@ its tests passing. The sections referenced hold the details.
         before the `.zst`'s". The rebuilt CSV still gets the `.zst`'s mtime. Tests: the "differs even if newer" test is
         replaced by `skipsWhenCsvIsNewer` and `subSecondDifferenceCountsAsEqual`; missing, older and newer-`.zst`
         cases still rebuild. A4's notes updated.
-- [ ] **A18. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
+- [x] **A18. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
       reset `repository/` to no commits (`git -C repository update-ref -d HEAD`; this is a reset, not a commit)
       and delete the generated files (`m.txt`, `d/`, `index.html`, `README.md`, `.nojekyll`). Keep `.gitignore`
       and the CSV/zst. Run the full build with `--offline --no-push`. Review the files per band, total size
       (budget 500 MB), files with no blank lines, and the quality mix across a band's files.
       Rerun and confirm nothing changes.
+      - Done with the tool at `d32f8fc` (no code changes, so no new `main` commit). Checked first that `origin` is still
+        empty (`git ls-remote` lists nothing). Reset with `update-ref -d HEAD` plus `git rm -r --cached .` to clear the
+        index, deleted the generated files; `.gitignore`, CSV and `.zst` kept (CSV not rebuilt: "up to date").
+      - Build (`--offline --no-push`, about 22 s): one local commit **`baef395`** (`Update puzzles from Lichess DB 2026-12`,
+        7,805 files incl. `.gitignore`, which already had all three lines, so no separate `.gitignore` commit). Not pushed;
+        step B1 pushes it.
+      - Result: 52 bands, 350–3199, slots 0–7799, **7,800 files, 1,560,000 puzzles, 201.1 MB** published (budget 500 MB),
+        matching A16's dry run. Files per band 20–300 (average exactly 150): 300 in `950–999`, `1100–1149`, `1150–1199`;
+        278–299 in 1300–1649; the minimum 20 in `350–399`, `2600–2649`, `2750–2799` and 2800+. Floor L1 in `350–399` and
+        2800+, L0 elsewhere.
+      - Files: every `d/*.txt` is `#v1` plus exactly 200 lines (no short last file, since budgets are whole files of supply),
+        22–31 KB, no blank lines, no `\r`. Validator: no duplicate ids.
+      - Quality mix (per-file averages, from the CSV): within each band, popularity varies by ≤ 1.9 points across files
+        (e.g. `1500–1549` 95.3–96.2, `950–999` 98.4–99.0, `2850–2899` 89.2–90.2), mean log(plays) by ≤ 0.53, mean rating
+        by ≤ 8 points (12 in the 300-wide `2900–3199`), rating SD 12.2–16.9 per file (40–57 in `2900–3199`; 0 in
+        `350–399`, all rated 399).
+      - Rerun: `kept 1560000`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `baef395`.
+      - Note: packed git size reads 144 MB because the old `666f53c` objects are still in the pack (unreachable). A
+        `git -C repository gc --prune=now` before B1 would drop them; they're never pushed either way.
 - [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
