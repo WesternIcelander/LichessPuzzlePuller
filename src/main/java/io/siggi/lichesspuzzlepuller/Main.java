@@ -42,6 +42,12 @@ public class Main {
                     + String.join(" ", ignore.addedLines())
                     + (ignore.committed() ? " (committed)" : ""));
         }
+        // §4.2: the repo itself is the state. Read it first so a broken repo fails before any download.
+        RepoState state = RepoStateReader.read(options.repositoryDir(), config.slotLimit());
+        System.out.println(state.isEmpty() ? "Published: nothing yet (first build)"
+                : "Published: " + state.bands().size() + " bands, " + state.files().size() + " slot files, "
+                + state.index().size() + " puzzles"
+                + (state.orphanSlots().isEmpty() ? "" : ", " + state.orphanSlots().size() + " orphan slot files"));
         // §4.2 step 1: fetch the source unless it's up to date (or --offline).
         SourceDownloader.Result source = new SourceDownloader().fetch(options.repositoryDir(), options.offline());
         System.out.println("Source: " + source.file().getFileName() + ", " + source.size() + " bytes, "

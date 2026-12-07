@@ -1,0 +1,81 @@
+package io.siggi.lichesspuzzlepuller;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Reads the published state from a repository directory: {@code m.txt} and the {@code d/NNNNN.txt}
+ * files of its rating bands (PLAN.md §4.2). No {@code m.txt} means an empty repo.
+ * <p>
+ * Slots listed by other manifest keys are not read (their format is not ours to know). Slot files in
+ * {@code d/} that the manifest doesn't list are reported as orphans. Anything inconsistent (a bad
+ * manifest, a missing or unparsable band slot, a duplicate puzzle id) is an {@link IOException}:
+ * the tool must not build on top of a state it doesn't understand.
+ */
+public final class RepoStateReader {
+    public static final String DATA_DIR = "d";
+    private static final Pattern SLOT_FILE = Pattern.compile("(\\d{5})\\.txt");
+
+    private RepoStateReader() {
+    }
+
+    public static RepoState read(Path repoDir, int slotLimit) throws IOException {
+        Path manifestFile = repoDir.resolve(Manifest.FILE_NAME);
+        Manifest manifest;
+        if (Files.exists(manifestFile)) {
+            try {
+                manifest = Manifest.parse(Files.readString(manifestFile, StandardCharsets.UTF_8), slotLimit);
+            } catch (IllegalArgumentException e) {
+                throw new IOException(e.getMessage(), e);
+            }
+        } else {
+            manifest = Manifest.empty();
+        }
+
+        SortedMap<Integer, SlotFile> files = new TreeMap<>();
+        for (Band band : manifest.bands()) {
+            for (int slot : band.slots()) {
+                Path file = repoDir.resolve(SlotFile.fileName(slot));
+                if (!Files.isRegularFile(file)) {
+                    throw new IOException("band " + band.lo() + "-" + band.hi() + ": "
+                            + SlotFile.fileName(slot) + " is missing");
+                }
+                try {
+                    files.put(slot, SlotFile.parse(slot, Files.readString(file, StandardCharsets.UTF_8)));
+                } catch (IllegalArgumentException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+            }
+        }
+
+        SortedSet<Integer> used = manifest.usedSlots();
+        SortedSet<Integer> orphans = new TreeSet<>();
+        Path dataDir = repoDir.resolve(DATA_DIR);
+        if (Files.isDirectory(dataDir)) {
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(dataDir)) {
+                for (Path p : ds) {
+                    Matcher m = SLOT_FILE.matcher(p.getFileName().toString());
+                    if (m.matches() && Files.isRegularFile(p)) {
+                        int slot = Integer.parseInt(m.group(1));
+                        if (!used.contains(slot)) orphans.add(slot);
+                    }
+                }
+            }
+        }
+
+        try {
+            return new RepoState(manifest, files, orphans);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+}
