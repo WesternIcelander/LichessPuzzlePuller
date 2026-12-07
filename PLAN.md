@@ -278,9 +278,17 @@ its tests passing. The sections referenced hold the details.
       - Versions: `io.airlift:aircompressor` 2.0.3 (latest of that artifact; the newer
         `aircompressor-v3` line was not used), JUnit 5.14.5 via the BOM (JUnit 6 exists but the plan says 5),
         compiler 3.16.0, surefire 3.6.1, jar 3.5.1, shade 3.6.2.
-- [ ] **2. `.gitignore` guard (§4.2 step 5).** Ensure `repository/.gitignore` contains `/*.csv`,
+- [x] **2. `.gitignore` guard (§4.2 step 5).** Ensure `repository/.gitignore` contains `/*.csv`,
       `/*.zst` and `/*.part`. Append missing lines, and if any were added, commit only `.gitignore`
       before anything else. Git is driven via `ProcessBuilder` calling `git`. Test against a temp git repo.
+      - Done in `abb94e6`: `GitignoreGuard.ensure(git, dryRun)` runs first in `Main.run`. Lines match
+        exactly (a trailing `\r` is ignored; `*.csv` or `/*.zst ` don't count). Missing lines are appended,
+        adding a newline first if the file lacks one. The commit is `git commit --only -- .gitignore`, so
+        other staged changes are never swept in. `Git` is a small `ProcessBuilder` wrapper (`git -C <dir>`,
+        throws on a non-zero exit) that later steps reuse.
+      - Deviation: with `--dry-run` it only reports the missing lines and writes nothing (§9 step 10).
+      - Note: if all lines are already present, nothing is committed even when `.gitignore` itself is
+        untracked (as in `repository/` today, which has no commits yet). The puzzle commit (step 12) will pick it up.
 - [ ] **3. Source download (§4.2 step 1).** HEAD request, then compare size + mtime with `Last-Modified`.
       Download to `.part`, verify `Content-Length`, rename atomically, and set mtime. Plain
       `LichessPuzzlePuller` User-Agent. `--offline` skips the network.
