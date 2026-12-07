@@ -9,8 +9,13 @@ The design, decisions, and implementation checklist are in `PLAN.md`. Read it be
 - `plan/`: a git worktree of this same repo on branch `plan`. It holds `PLAN.md` and this file.
   The root's `PLAN.md` and `CLAUDE.md` are symlinks into it.
 - `repository/`: a **separate** git repo (`WesternIcelander/ChessPuzzles`, served by GitHub Pages).
-  It's the tool's output, not part of this repo. Only the tool commits there, and only from step 12 on.
-  Don't push it by hand except in step 14, which needs the user's go-ahead.
+  It's the tool's output, not part of this repo.
+  - **Never commit to `repository/` directly** (no `git commit`, `git add`, merges, etc. by hand).
+    Only the tool commits there, when it runs during testing.
+  - To undo test runs, **resetting is allowed**: `git -C repository reset --hard <commit>`
+    to an earlier state. Never reset to before a commit that has already been pushed to `origin`,
+    because the tool never force-pushes, so its next push would be rejected.
+  - Pushing (by the tool, without `--no-push`) needs the user's go-ahead (§9 step 14).
 
 ## Implementation workflow
 
