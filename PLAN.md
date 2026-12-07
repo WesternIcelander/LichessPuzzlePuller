@@ -289,9 +289,22 @@ its tests passing. The sections referenced hold the details.
       - Deviation: with `--dry-run` it only reports the missing lines and writes nothing (§9 step 10).
       - Note: if all lines are already present, nothing is committed even when `.gitignore` itself is
         untracked (as in `repository/` today, which has no commits yet). The puzzle commit (step 12) will pick it up.
-- [ ] **3. Source download (§4.2 step 1).** HEAD request, then compare size + mtime with `Last-Modified`.
+- [x] **3. Source download (§4.2 step 1).** HEAD request, then compare size + mtime with `Last-Modified`.
       Download to `.part`, verify `Content-Length`, rename atomically, and set mtime. Plain
       `LichessPuzzlePuller` User-Agent. `--offline` skips the network.
+      - Done in `bd08b50`: `SourceDownloader.fetch(repoDir, offline)` (`java.net.http.HttpClient`,
+        follows redirects) runs in `Main.run` right after the `.gitignore` guard. HEAD must return
+        `Content-Length` and `Last-Modified`, otherwise it aborts. The mtime is compared to the second.
+        The result carries the source date (`Last-Modified`, or the local mtime with `--offline`) for
+        `m.txt`'s `source` line (step 10). Any non-2xx status aborts. Tests use a local `HttpServer`.
+      - Details: the GET's own `Content-Length`/`Last-Modified` win over the HEAD's when present (in case
+        the file changed in between). The mtime is set on the `.part` *before* the atomic rename, so the
+        final file never exists with a wrong mtime. A failed or short download deletes the `.part` and
+        keeps the old file. `--offline` with no local `.zst` is an error.
+      - Deviation: `--dry-run` still downloads. The source is gitignored and needed to compute the
+        summary, so "writes nothing" (step 10) means nothing in the published output.
+      - Checked for real: the first run re-downloaded the 311 MB file (the local copy's mtime was the
+        earlier manual download time) in about 1.5 min with no progress output. The rerun only sent the HEAD.
 - [ ] **4. Decompression.** `.zst` → `lichess_db_puzzle.csv` via `.part` + rename, only if the CSV is
       missing or older than the `.zst`.
 - [ ] **5. CSV reader.** Stream the CSV into a `Puzzle` record (id, fen, moves, rating, RD, popularity,
