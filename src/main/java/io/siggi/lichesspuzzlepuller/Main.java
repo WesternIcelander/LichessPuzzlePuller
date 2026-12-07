@@ -1,5 +1,6 @@
 package io.siggi.lichesspuzzlepuller;
 
+import java.io.IOException;
 import java.nio.file.Files;
 
 public class Main {
@@ -24,6 +25,23 @@ public class Main {
                 + (options.noPush() ? " [no-push]" : "")
                 + (options.dryRun() ? " [dry-run]" : ""));
         System.out.println("Slot limit: " + config.slotLimit());
-        // Pipeline steps (PLAN.md §9) are added here as they are implemented.
+        try {
+            run(options, config);
+        } catch (IOException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    static void run(Options options, Config config) throws IOException {
+        Git git = new Git(options.repositoryDir());
+        // §4.2 step 5: before any download or commit.
+        GitignoreGuard.Result ignore = GitignoreGuard.ensure(git, options.dryRun());
+        if (!ignore.addedLines().isEmpty()) {
+            System.out.println((options.dryRun() ? "Would add to .gitignore: " : "Added to .gitignore: ")
+                    + String.join(" ", ignore.addedLines())
+                    + (ignore.committed() ? " (committed)" : ""));
+        }
+        // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
     }
 }
