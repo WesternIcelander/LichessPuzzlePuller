@@ -80,7 +80,7 @@ https://westernicelander.github.io/ChessPuzzles/   (known only to the prefab)
 ```
 #m1
 built 2026-12-07
-source lichess_db_puzzle 2026-12
+source lichess_db_puzzle 2026-12-01T20:55:29Z
 rating 500 549 slots 0 19
 rating 550 599 slots 20 39
 …
@@ -247,7 +247,10 @@ published puzzle lives. No separate state file can drift out of sync.
      native is needed and it runs the same on macOS and in a GitHub Action.
    - Send a plain tool User-Agent (`LichessPuzzlePuller`) with no personal contact details.
    - Flag `--offline` to use the local files without the HEAD request.
-   - The source date that goes in `m.txt` (`source …`) comes from `Last-Modified`.
+   - The source date that goes in `m.txt` (`source …`) is the full `Last-Modified` timestamp (UTC, to the second).
+   - **Nothing new, nothing to do:** before reading the state or downloading, if HEAD's `Last-Modified` equals `m.txt`'s
+     `source` timestamp, the run stops (it only pushes, like any no-op), so a daily check costs one HEAD request even
+     without a local `.zst` (step A23).
 2. **Bands are frozen once published.** Each band keeps its rating range and its slot list. New
    bands and new slots can be added, but existing ones aren't redrawn, since that would move everything.
 3. **For every published puzzle**, look it up in the new DB:
@@ -523,7 +526,7 @@ its tests passing. The sections referenced hold the details.
         `d/NNNNN.txt` files whose slot the new manifest doesn't use (bands *or* other keys) are deleted, so
         another content type's slots are never touched. `m.txt` is written last, so a failure part-way leaves
         the old manifest describing files that are still there.
-      - `m.txt`: `source lichess_db_puzzle <yyyy-mm>` (UTC month of `Last-Modified`). `built <yyyy-mm-dd>`
+      - `m.txt`: `source lichess_db_puzzle <yyyy-mm>` (UTC month of `Last-Modified`; since A23 the full timestamp). `built <yyyy-mm-dd>`
         (UTC today) is set only if something else changes (a data file, a deletion, the bands, the source, or a
         static file); otherwise the old `built` is kept, so a rerun is a byte-for-byte no-op (§4.2 step 9).
       - `index.html` and `README.md` are static text (no dates or counts, so they don't churn), with relative
@@ -809,9 +812,29 @@ its tests passing. The sections referenced hold the details.
         `2026-12-07;23:32:10;V2uuI;…;1989;…` and `daily 2026 2026`; nothing written. In a scratch repo with only `m.txt` and
         `.gitignore` (no `d/`, no CSV), `--daily --no-push` committed `daily/2026.txt` + the one new m.txt line from the live
         API (replay path; the API's rating was 1715 by then).
-- [ ] **A23. Skip the monthly run without a local `.zst`.** Store the full `Last-Modified` timestamp in `m.txt`
+- [x] **A23. Skip the monthly run without a local `.zst`.** Store the full `Last-Modified` timestamp in `m.txt`
       (`source lichess_db_puzzle <ISO timestamp>`). If HEAD's `Last-Modified` equals it, the monthly mode
       exits early without downloading, so a daily CI check costs only a HEAD request.
+      - Done in `b0bbe09`: `Writer.sourceValue` now writes `lichess_db_puzzle 2026-12-01T20:55:29Z` (ISO instant, truncated to
+        the second), and `Writer.sourceInstant` reads it back (empty for the old `2026-12` form, other names or junk, so
+        the run then goes ahead). The commit message keeps the month (`Update puzzles from Lichess DB 2026-12`).
+      - `Main.run` (monthly, not `--offline`): after the `.gitignore` guard it reads only `m.txt`
+        (`RepoStateReader.readManifest`, a broken one still aborts before any request), sends one HEAD
+        (`SourceDownloader.head()` → `Remote(size, lastModified)`) and, if `Last-Modified` equals the `source` timestamp,
+        prints `same as m.txt's source; nothing to do` and stops: no `d/` read, no download, no CSV, nothing written.
+        Like other no-ops it still pushes (`Publisher.publish(…, List.of())`, nothing staged) unless `--no-push`;
+        `--dry-run` pushes nothing. Otherwise the HEAD result is reused by `SourceDownloader.fetch(dir, Remote)`, so there
+        is still exactly one HEAD per run. `--offline` never skips (no request at all). `run` now returns whether it ran.
+      - Equal only: a different `Last-Modified` (newer or older) runs as before. Today's `repository/` (A18 build) has the
+        old `source lichess_db_puzzle 2026-12`, so its next monthly run (A24) goes ahead and rewrites the line (and `README.md`,
+        whose `source` description changed).
+      - Tests: `MonthlySkipTest` (7) with a local `HttpServer` and temp git repos: same timestamp → only `HEAD`, no `.zst`,
+        no commit, and a listed slot file that's missing isn't opened; dry run; still pushes an earlier commit to a bare
+        remote; newer DB → `HEAD`, `GET` (one HEAD); month-only source and no `m.txt` go ahead; `--offline` sends nothing.
+        `SourceDownloaderTest` +2 (`head()`, fetch with a `Remote`), `WriterTest` source value/parse.
+      - Checked for real: a scratch repo whose `m.txt` has the live `Last-Modified` (`2026-12-01T20:55:29Z`) stopped after
+        one HEAD in under 1 s with no `.zst`. `--dry-run --no-push` on `repository/` still goes ahead (old month form):
+        `d/` no-op, would add the 1,839 dailies and write `m.txt`, `README.md`, `index.html`; nothing written.
 - [ ] **A24. Build with dailies.** Run the tool (`--offline --no-push`) on `repository/` (incremental on top of the A18
       build, without resetting it). Check `daily/2020.txt … 2026.txt`, the manifest line, and that December 2026 has only
       the 12-01 entry. Then run `--daily --no-push` once for real and check the line for today. Rerun both and
@@ -828,7 +851,8 @@ its tests passing. The sections referenced hold the details.
       LichessPuzzlePuller (public) and builds the jar, then:
       - hourly (`cron: '17 * * * *'`): `--daily`, with a sparse, shallow checkout of only `daily/`, `m.txt` and
         `.gitignore`, so it doesn't fetch the 200 MB of `d/` each hour. The tool must work with `d/` absent in daily mode.
-      - once a day: monthly mode (exits after a HEAD request unless a new DB is out, A23),
+      - once a day: monthly mode (exits after a HEAD request unless a new DB is out, A23; it still needs the full checkout,
+        since a run that goes ahead reads `d/`),
       - `permissions: contents: write`, pushing with `GITHUB_TOKEN`, with one run at a time (`concurrency`).
       Verify a manual `workflow_dispatch` run, and that Pages redeploys after the bot's push. The workflow file
       is served by Pages too, which is harmless.
