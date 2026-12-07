@@ -143,12 +143,15 @@ Other files: `index.html` (human landing page + Lichess CC0 attribution), `.noje
 ### Daily puzzles (`daily/`)
 
 ```
-daily/2020-12.txt … daily/2026-12.txt    one file per month (UTC), from the first daily in the CSV onward
+daily/2020.txt … daily/2026.txt    one file per UTC year, from the first daily in the CSV onward
 ```
 
-**URL contract:** the prefab bakes `daily/YYYY-MM.txt` URLs from **2020-12** (the first `DailyDate` in the CSV,
-2020-12-17) up to a far horizon it chooses, e.g. 2045-12 (about 300 URLs). Months that aren't published yet
-simply don't exist. `m.txt` gets a new key, `daily 2020-12 2026-12` (first and last published month).
+**URL contract:** the prefab bakes `daily/YYYY.txt` URLs from **2020** (the first `DailyDate` in the CSV is
+2020-12-17, so `2020.txt` covers only Dec 17–31) up to a far horizon it chooses, e.g. 2050 (31 URLs). Years that
+aren't published yet simply don't exist. `m.txt` gets a new key, `daily 2020 2026` (first and last published year).
+
+**Size:** a full year is about 365 lines × about 130 B ≈ **48 KB**, so one fetch covers a whole year. Lines are sorted by
+date, so the prefab can find a day by binary search over the split lines, parsing only the matching line.
 Older prefabs ignore it.
 
 **Line format:** the same as puzzle lines, with the day added at the very left:
@@ -179,7 +182,7 @@ In the CSV, `DailyDate` is an epoch-ms timestamp. From 2020-12-17 to 2026-12-01 
 - `today` = the **UTC calendar date** at the time of the call.
 - If `today` already has a line, or the API's puzzle id is already recorded on any day (Lichess hasn't
   rotated yet), nothing happens. A later run tries again.
-- Otherwise it appends `today;…` to `daily/YYYY-MM.txt`, updates the `daily` manifest line, validates,
+- Otherwise it appends `today;…` to `daily/YYYY.txt`, updates the `daily` manifest line, validates,
   and commits `Daily puzzle YYYY-MM-DD`.
 - **Building the line without the CSV** (CI won't download 300 MB several times a day): replay `game.pgn`
   (SAN) from the start position. The FEN is the position before the last PGN move. Moves are `lastMove` + `solution`.
@@ -674,9 +677,9 @@ its tests passing. The sections referenced hold the details.
       - Rerun: `kept 1560000`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `baef395`.
       - Note: packed git size reads 144 MB because the old `666f53c` objects are still in the pack (unreachable). A
         `git -C repository gc --prune=now` before B1 would drop them; they're never pushed either way.
-- [ ] **A19. Daily files: model, reader, writer, validator.** `daily/YYYY-MM.txt` with header `#d1` and lines
+- [ ] **A19. Daily files: model, reader, writer, validator.** `daily/YYYY.txt` with header `#d1` and lines
       `YYYY-MM-DD;id;fen;moves;rating;themes` (§3 Daily puzzles). The repo state reader reads them. The writer writes
-      only changed months, and the `daily first last` manifest line. The validator checks: dates belong to the file's month, sorted,
+      only changed years, and the `daily first last` manifest line. The validator checks: dates belong to the file's year, sorted,
       no blank lines, no id twice across `daily/`, and the manifest range matches the files. Round-trip tests.
 - [ ] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
       in the CSV reader. Apply the add/refresh/remove rules in §3 Daily puzzles. Tests: a fixture with dailies on the same
@@ -689,12 +692,12 @@ its tests passing. The sections referenced hold the details.
 - [ ] **A22. Daily mode (`--daily`).** Runs the `.gitignore` guard (A2), then fetches, records, validates, commits and pushes (§3 Daily
       puzzles) **without** touching the CSV/zst or `d/`. Needs a JSON parser: a small dependency or a minimal one
       for this response shape. The clock is injectable for tests. Tests with a local `HttpServer`: a new day appends,
-      the same id is a no-op, a day that already has a line is a no-op, and the month rollover makes a new file and updates the manifest line.
+      the same id is a no-op, a day that already has a line is a no-op, and the year rollover (Dec 31 → Jan 1 UTC) makes a new file and updates the manifest line.
 - [ ] **A23. Skip the monthly run without a local `.zst`.** Store the full `Last-Modified` timestamp in `m.txt`
       (`source lichess_db_puzzle <ISO timestamp>`). If HEAD's `Last-Modified` equals it, the monthly mode
       exits early without downloading, so a daily CI check costs only a HEAD request.
 - [ ] **A24. Build with dailies.** Run the tool (`--offline --no-push`) on `repository/` (incremental on top of the A18
-      build, without resetting it). Check `daily/2020-12.txt … 2026-12.txt`, the manifest line, and that 2026-12 has only
+      build, without resetting it). Check `daily/2020.txt … 2026.txt`, the manifest line, and that December 2026 has only
       the 12-01 entry. Then run `--daily --no-push` once for real and check the line for today. Rerun both and
       confirm nothing changes. Then `git -C repository gc --prune=now`.
 - [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
