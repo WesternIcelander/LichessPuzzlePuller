@@ -47,6 +47,14 @@ public class Main {
         System.out.println("Source: " + source.file().getFileName() + ", " + source.size() + " bytes, "
                 + source.lastModified() + (source.downloaded() ? " (downloaded)"
                 : options.offline() ? " (offline, local file)" : " (up to date)"));
+        // §4.2 step 1: decompress unless the CSV already matches the .zst.
+        if (!Decompressor.isUpToDate(options.repositoryDir().resolve(Decompressor.FILE_NAME),
+                Files.getLastModifiedTime(source.file()).toInstant())) {
+            System.out.println("Decompressing " + source.file().getFileName() + "...");
+        }
+        Decompressor.Result csv = Decompressor.ensure(options.repositoryDir(), source.file());
+        System.out.println("CSV: " + csv.file().getFileName() + ", " + csv.size() + " bytes"
+                + (csv.decompressed() ? " (decompressed)" : " (up to date)"));
         // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
     }
 }
