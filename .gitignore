@@ -1,0 +1,10 @@
+/target
+/dependency-reduced-pom.xml
+
+/repository
+
+
+# Lichess puzzle DB (downloaded source data)
+lichess_db_puzzle.csv
+lichess_db_puzzle.csv.zst
+*.part
