@@ -1,0 +1,238 @@
+package io.siggi.lichesspuzzlepuller;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SortedSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Writes a planned state into the repository directory (PLAN.md §4.2 step 6, §9 step 10).
+ * <ul>
+ *   <li>Every band slot file, {@code m.txt}, {@code index.html}, {@code README.md} and {@code .nojekyll}
+ *       are written <b>only if their bytes differ</b> from what is on disk, so git sees no diff for
+ *       unchanged files.</li>
+ *   <li>{@code d/NNNNN.txt} files whose slot the new manifest doesn't use (bands or other keys) are deleted.</li>
+ *   <li>{@code m.txt} gets {@code source lichess_db_puzzle <yyyy-mm>} from the source date. Its
+ *       {@code built} date is today only if anything else changes (a data file, the bands, the source,
+ *       or one of the static files); otherwise the old {@code built} line is kept, so a rerun is a no-op.</li>
+ *   <li>With {@code dryRun}, the same decisions are made and reported, but nothing is written or deleted.</li>
+ * </ul>
+ * Files are written to a temporary sibling and moved into place, so a crash never leaves a half-written file.
+ */
+public final class Writer {
+    public static final String INDEX_HTML = "index.html";
+    public static final String README_MD = "README.md";
+    public static final String NOJEKYLL = ".nojekyll";
+    public static final String SOURCE_NAME = "lichess_db_puzzle";
+    private static final Pattern SLOT_FILE = Pattern.compile("(\\d{5})\\.txt");
+
+    private Writer() {
+    }
+
+    /**
+     * What the writer did (or, with {@code dryRun}, would do). Paths are relative to the repository, with
+     * {@code /} separators, in order.
+     *
+     * @param manifest the manifest as written (with the new {@code built}/{@code source})
+     */
+    public record Result(Manifest manifest, List<String> written, List<String> deleted, boolean dryRun) {
+        public Result {
+            written = List.copyOf(written);
+            deleted = List.copyOf(deleted);
+        }
+
+        public boolean changedAnything() {
+            return !written.isEmpty() || !deleted.isEmpty();
+        }
+
+        /** Number of {@code d/} files written. */
+        public long dataFilesWritten() {
+            return written.stream().filter(p -> p.startsWith(RepoStateReader.DATA_DIR + "/")).count();
+        }
+
+        /** One line: e.g. {@code wrote 12 files (10 data files, m.txt, index.html), deleted 1}. */
+        public String describe() {
+            List<String> other = written.stream().filter(p -> !p.startsWith(RepoStateReader.DATA_DIR + "/")).toList();
+            String verb = dryRun ? "would write " : "wrote ";
+            StringBuilder sb = new StringBuilder(verb).append(written.size()).append(" files (")
+                    .append(dataFilesWritten()).append(" data files");
+            for (String o : other) sb.append(", ").append(o);
+            sb.append("), ").append(dryRun ? "would delete " : "deleted ").append(deleted.size());
+            if (!deleted.isEmpty() && deleted.size() <= 10) sb.append(" (").append(String.join(", ", deleted)).append(')');
+            return sb.toString();
+        }
+    }
+
+    /** The {@code source} value for a source file dated {@code lastModified}: {@code lichess_db_puzzle 2026-12} (UTC). */
+    public static String sourceValue(Instant lastModified) {
+        return SOURCE_NAME + " " + YearMonth.from(lastModified.atZone(ZoneOffset.UTC));
+    }
+
+    /**
+     * Writes {@code state} into {@code repoDir}.
+     *
+     * @param state  the planned state; its manifest's {@code built}/{@code source} are replaced
+     * @param source the new {@code source} value (see {@link #sourceValue(Instant)})
+     * @param today  the date for {@code built} if anything changed
+     */
+    public static Result write(Path repoDir, RepoState state, String source, LocalDate today, boolean dryRun)
+            throws IOException {
+        // Everything except m.txt, in a stable order: data files by slot, then the static files.
+        Map<String, String> wanted = new LinkedHashMap<>();
+        for (SlotFile f : state.files().values()) wanted.put(SlotFile.fileName(f.slot()), f.format());
+        wanted.put(INDEX_HTML, indexHtml());
+        wanted.put(README_MD, readme());
+        wanted.put(NOJEKYLL, "");
+
+        List<String> written = new ArrayList<>();
+        for (Map.Entry<String, String> e : wanted.entrySet()) {
+            if (differs(repoDir.resolve(e.getKey()), e.getValue())) written.add(e.getKey());
+        }
+        List<String> deleted = new ArrayList<>();
+        SortedSet<Integer> used = state.manifest().usedSlots();
+        Path dataDir = repoDir.resolve(RepoStateReader.DATA_DIR);
+        if (Files.isDirectory(dataDir)) {
+            List<String> names = new ArrayList<>();
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(dataDir)) {
+                for (Path p : ds) {
+                    Matcher m = SLOT_FILE.matcher(p.getFileName().toString());
+                    if (m.matches() && Files.isRegularFile(p) && !used.contains(Integer.parseInt(m.group(1)))) {
+                        names.add(RepoStateReader.DATA_DIR + "/" + p.getFileName());
+                    }
+                }
+            }
+            names.sort(null);
+            deleted.addAll(names);
+        }
+
+        // m.txt: keep the old `built` unless something changes.
+        Manifest planned = state.manifest();
+        Path manifestFile = repoDir.resolve(Manifest.FILE_NAME);
+        Manifest keepBuilt = new Manifest(planned.built() != null ? planned.built() : today.toString(), source,
+                planned.bands(), planned.otherLines());
+        boolean changed = !written.isEmpty() || !deleted.isEmpty() || differs(manifestFile, keepBuilt.format());
+        Manifest manifest = changed
+                ? new Manifest(today.toString(), source, planned.bands(), planned.otherLines())
+                : keepBuilt;
+        String manifestText = manifest.format();
+        boolean writeManifest = differs(manifestFile, manifestText);
+
+        if (!dryRun) {
+            for (String rel : written) atomicWrite(repoDir.resolve(rel), wanted.get(rel));
+            for (String rel : deleted) Files.deleteIfExists(repoDir.resolve(rel));
+            // The manifest last: if anything above fails, the old manifest still describes the old files
+            // that are still there (new slots aren't listed yet, kept slots were rewritten in place).
+            if (writeManifest) atomicWrite(manifestFile, manifestText);
+        }
+        List<String> report = new ArrayList<>(written);
+        if (writeManifest) report.add(Manifest.FILE_NAME);
+        return new Result(manifest, report, deleted, dryRun);
+    }
+
+    private static boolean differs(Path file, String content) throws IOException {
+        if (!Files.isRegularFile(file)) return true;
+        byte[] want = content.getBytes(StandardCharsets.UTF_8);
+        if (Files.size(file) != want.length) return true;
+        return !Arrays.equals(Files.readAllBytes(file), want);
+    }
+
+    private static void atomicWrite(Path file, String content) throws IOException {
+        Path dir = file.toAbsolutePath().getParent();
+        Files.createDirectories(dir);
+        Path tmp = dir.resolve("." + file.getFileName() + ".tmp");
+        try {
+            Files.writeString(tmp, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    /** The landing page. Static (no dates or counts), so it only changes when the tool's text changes. */
+    static String indexHtml() {
+        return """
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Chess puzzles</title>
+                <style>
+                body { font-family: system-ui, sans-serif; max-width: 40em; margin: 2em auto; padding: 0 1em; line-height: 1.5; }
+                code { background: #eee; padding: 0 .2em; }
+                </style>
+                </head>
+                <body>
+                <h1>Chess puzzles</h1>
+                <p>Static chess puzzle data for a VRChat chess prefab, grouped by puzzle rating.
+                It is meant to be read by the prefab, not browsed.</p>
+                <ul>
+                <li><a href="m.txt">m.txt</a>: the manifest. It maps rating bands to data files.</li>
+                <li><code>d/NNNNN.txt</code>: the data files, one puzzle per line
+                (<code>id;fen;moves;rating;themes</code>).</li>
+                <li><a href="README.md">README.md</a>: the file formats in detail.</li>
+                </ul>
+                <h2>Credits</h2>
+                <p>All puzzles come from the <a href="https://database.lichess.org/#puzzles">Lichess puzzle database</a>,
+                which <a href="https://lichess.org/">Lichess</a> releases under
+                <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>. Thank you, Lichess!
+                A puzzle's id can be opened at <code>https://lichess.org/training/&lt;id&gt;</code>.</p>
+                </body>
+                </html>
+                """;
+    }
+
+    /** The repository's README. Static, like {@link #indexHtml()}. */
+    static String readme() {
+        return """
+                # Chess puzzles
+
+                Static chess puzzle data for a VRChat chess prefab, served by GitHub Pages.
+                This repository is generated by a tool. Don't edit it by hand: the next update would overwrite the changes.
+
+                ## Files
+
+                - `m.txt`: the manifest. It starts with `#m1`, then one `key args…` line each:
+                  - `built yyyy-mm-dd`: when the data last changed.
+                  - `source lichess_db_puzzle yyyy-mm`: the Lichess database release it was built from.
+                  - `rating lo hi slots a b [c d …]`: puzzles rated `lo..hi` (inclusive) are in the data files of
+                    the inclusive slot ranges `a..b`, `c..d`, …
+                  - Readers ignore keys they don't know.
+                - `d/NNNNN.txt`: data slot `NNNNN` (five digits). The first line is the format, `#v1`. Each other
+                  line is one puzzle, `id;fen;moves;rating;themes`:
+                  - `fen` is the position before the opponent's move, and `moves` (UCI, space-separated) start
+                    with that move. The player solves from the second move on.
+                  - `themes` are space-separated Lichess puzzle themes.
+                  - An empty line is a removed puzzle. Skip it.
+                - Slots the manifest doesn't list don't exist.
+
+                Data files are updated in place each month. A puzzle keeps its line unless it's removed.
+
+                ## Credits
+
+                All puzzles come from the [Lichess puzzle database](https://database.lichess.org/#puzzles),
+                which [Lichess](https://lichess.org/) releases under
+                [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Thank you, Lichess!
+                A puzzle's id can be opened at `https://lichess.org/training/<id>`.
+                """;
+    }
+}

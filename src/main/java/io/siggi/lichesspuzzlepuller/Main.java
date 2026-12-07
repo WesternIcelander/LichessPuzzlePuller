@@ -2,6 +2,8 @@ package io.siggi.lichesspuzzlepuller;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 
 public class Main {
@@ -87,6 +89,10 @@ public class Main {
         System.out.println("Plan: " + plan.changedSlots().size() + " slot files change"
                 + (plan.manifestChanged() ? ", bands/slots change" : "")
                 + (plan.summary().outsideBands() == 0 ? "" : ", " + plan.summary().outsideBands() + " puzzles rated outside every band"));
+        // §4.2 step 6: write only what changed, delete retired slot files. --dry-run writes nothing.
+        Writer.Result written = Writer.write(options.repositoryDir(), plan.state(),
+                Writer.sourceValue(source.lastModified()), LocalDate.now(ZoneOffset.UTC), options.dryRun());
+        System.out.println("Output: " + written.describe());
         // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
     }
 
