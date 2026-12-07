@@ -720,6 +720,7 @@ its tests passing. The sections referenced hold the details.
         newline), rejected lines and files, the manifest line, write → read → rerun no-op, only changed years written,
         a new year extends the line, emptied years deleted, dry run, reader errors, and every validator check.
       - Superseded in part by A22: lines now carry a time after the date (`date;time;id;…`), sorted by date then time.
+        (A25 removed the time again: back to `date;id;…`, sorted by date.)
 - [x] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
       in the CSV reader. Apply the add/refresh/remove rules in §3 Daily puzzles. Tests: a fixture with dailies on the same
       day and on gap days, a rerun is a no-op, and an existing day wins over the CSV.
@@ -776,6 +777,8 @@ its tests passing. The sections referenced hold the details.
       validates only `m.txt`'s `daily` line and `daily/`, and keeps every other `m.txt` line byte-identical. Needs a JSON parser: a small dependency or a minimal one
       for this response shape. The clock is injectable for tests. Tests with a local `HttpServer`: a new day appends,
       the same id is a no-op, a day that already has a line is a no-op, and the year rollover (Dec 31 → Jan 1 UTC) makes a new file and updates the manifest line.
+      - Superseded by A25: the time field and its correction rule were removed (the **Time field** note below and the
+        times in the other notes no longer apply).
       - Done in `b73a793`. **Time field:** `DailyPuzzle(date, time, puzzle)`; lines are `YYYY-MM-DD;HH:MM:SS;id;…` (time
         strictly `HH:MM:SS`, whole seconds; `DailyPuzzle.at(instant, …)` truncates). `DailyFile` requires date-then-time order
         (`DailyPuzzle.ORDER`; equal date and time is allowed). `DailyHistory` takes the exact `DailyDate` time for new lines and
@@ -856,11 +859,24 @@ its tests passing. The sections referenced hold the details.
       - gc: `gc --prune=now` alone kept 144 MB, because the reflog still referenced the old `666f53c`. Ran
         `git -C repository reflog expire --expire-unreachable=now --all` and gc again: pack now **79 MB**, 7,825 objects
         (only the three reachable commits), `fsck` clean.
-- [ ] **A25. Remove the daily time field.** Daily lines go back to `date;id;fen;moves;rating;themes` (§3 Daily
+- [x] **A25. Remove the daily time field.** Daily lines go back to `date;id;fen;moves;rating;themes` (§3 Daily
       puzzles). Remove the time from the daily model, reader, writer and validator. The validator checks the date
       order only, and same-day lines keep their order. Remove the time from the CSV history (keep adding same-day dailies in
       `DailyDate` order) and the time-correction rule plus the `timeCorrected` summary count. Remove it from daily mode
       too, and from the README/index.html text. Update the tests. Mark the time notes under A22 as superseded.
+      - Done in `de648a2`: `DailyPuzzle(date, puzzle)` again (6 fields; `at`, `withTime`, `timeText` and `ORDER` gone;
+        `withPuzzle` kept). `DailyFile` checks only that dates don't go backwards; lines of one day may be in any order,
+        and it's kept. `DailyHistory`: new lines on a free day are added in `DailyDate` order (then id), the list is
+        stable-sorted by date only, so a day's published lines never move; no time correction, `Summary` lost
+        `timeCorrected` (`Daily:` line has no `time-corrected`). `DailyMode` appends `today;id;…` (today = the clock's UTC
+        date). `README.md`/`index.html` describe `YYYY-MM-DD;id;fen;moves;rating;themes` and that several lines on one
+        day are in the order Lichess published them.
+      - Tests: the A22 time tests were reverted to the A19/A20 form (time parsing, sorting by time and
+        `recordedTimeIsCorrectedOnlyOnTheSameDate` removed); added a same-day "any order is kept" check in
+        `DailyFilesTest` and `DailyHistoryTest.sameDayLinesKeepTheirOrder` (published out-of-timestamp order stays, a free
+        day's two CSV dailies go in `DailyDate` order, rerun no-op). `DailyModeTest` expects 6-field lines.
+      - `repository/` (commits `2c2369c`, `3c74cd5`) still has 7-field daily lines, which the tool now rejects; A26
+        resets and rebuilds it.
 - [ ] **A26. Rebuild `repository/` without times.** Its commits after `baef395` (A18) were never pushed, so
       `git -C repository reset --hard baef395` (allowed; nothing was pushed). Then run monthly mode
       (`--offline --no-push`) and `--daily --no-push` once. Check that daily lines have 6 fields, that `d/` is unchanged
