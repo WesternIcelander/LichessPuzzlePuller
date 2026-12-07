@@ -15,7 +15,7 @@ The design, decisions, and implementation checklist are in `PLAN.md`. Read it be
   - To undo test runs, **resetting is allowed**: `git -C repository reset --hard <commit>`
     to an earlier state. Never reset to before a commit that has already been pushed to `origin`,
     because the tool never force-pushes, so its next push would be rejected.
-  - Pushing (by the tool, without `--no-push`) needs the user's go-ahead (§9 step 14).
+  - Pushing (by the tool, without `--no-push`) needs the user's go-ahead (§9 step B1).
 
 ## Implementation workflow
 

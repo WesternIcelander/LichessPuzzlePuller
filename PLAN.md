@@ -112,7 +112,7 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
     (b) use wider bands at the edges. The manifest's `rating lo hi` already allows any width.
   - Total ≈ **8.8k files ≈ 160 MB** if every filtered puzzle is used. Capping dense bands (e.g. 250
     files) brings it to about 7k files / 125 MB. Both are under the 1 GB Pages limit.
-  - **Actual first build** (§4.1 floor, 150-file cap, step 13): 52 bands, **6,505 files, 168 MB**,
+  - **Actual first build** (§4.1 floor, 150-file cap, step A13): 52 bands, **6,505 files, 168 MB**,
     1,299,556 puzzles. Bands 550–2399 hit the cap; the edges have 24–136 files.
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
@@ -279,7 +279,7 @@ Nothing at the moment.
 Work through these in order. Each step should leave the project building (`mvn -q package`) with
 its tests passing. The sections referenced hold the details.
 
-- [x] **1. Project skeleton.** Main class `io.siggi.lichesspuzzlepuller.Main` with the CLI
+- [x] **A1. Project skeleton.** Main class `io.siggi.lichesspuzzlepuller.Main` with the CLI
       `<repositoryDir> [--offline] [--no-push] [--dry-run]`. Add the JUnit 5 and `io.airlift:aircompressor`
       dependencies (a current aircompressor is fine, since newer releases need Java 22+). Set the pom to
       `maven.compiler.release` 25 and pin current plugin versions: compiler, surefire, jar, and shade.
@@ -295,7 +295,7 @@ its tests passing. The sections referenced hold the details.
       - Versions: `io.airlift:aircompressor` 2.0.3 (latest of that artifact; the newer
         `aircompressor-v3` line was not used), JUnit 5.14.5 via the BOM (JUnit 6 exists but the plan says 5),
         compiler 3.16.0, surefire 3.6.1, jar 3.5.1, shade 3.6.2.
-- [x] **2. `.gitignore` guard (§4.2 step 5).** Ensure `repository/.gitignore` contains `/*.csv`,
+- [x] **A2. `.gitignore` guard (§4.2 step 5).** Ensure `repository/.gitignore` contains `/*.csv`,
       `/*.zst` and `/*.part`. Append missing lines, and if any were added, commit only `.gitignore`
       before anything else. Git is driven via `ProcessBuilder` calling `git`. Test against a temp git repo.
       - Done in `abb94e6`: `GitignoreGuard.ensure(git, dryRun)` runs first in `Main.run`. Lines match
@@ -303,26 +303,26 @@ its tests passing. The sections referenced hold the details.
         adding a newline first if the file lacks one. The commit is `git commit --only -- .gitignore`, so
         other staged changes are never swept in. `Git` is a small `ProcessBuilder` wrapper (`git -C <dir>`,
         throws on a non-zero exit) that later steps reuse.
-      - Deviation: with `--dry-run` it only reports the missing lines and writes nothing (§9 step 10).
+      - Deviation: with `--dry-run` it only reports the missing lines and writes nothing (§9 step A10).
       - Note: if all lines are already present, nothing is committed even when `.gitignore` itself is
-        untracked (as in `repository/` today, which has no commits yet). The puzzle commit (step 12) will pick it up.
-- [x] **3. Source download (§4.2 step 1).** HEAD request, then compare size + mtime with `Last-Modified`.
+        untracked (as in `repository/` today, which has no commits yet). The puzzle commit (step A12) will pick it up.
+- [x] **A3. Source download (§4.2 step 1).** HEAD request, then compare size + mtime with `Last-Modified`.
       Download to `.part`, verify `Content-Length`, rename atomically, and set mtime. Plain
       `LichessPuzzlePuller` User-Agent. `--offline` skips the network.
       - Done in `bd08b50`: `SourceDownloader.fetch(repoDir, offline)` (`java.net.http.HttpClient`,
         follows redirects) runs in `Main.run` right after the `.gitignore` guard. HEAD must return
         `Content-Length` and `Last-Modified`, otherwise it aborts. The mtime is compared to the second.
         The result carries the source date (`Last-Modified`, or the local mtime with `--offline`) for
-        `m.txt`'s `source` line (step 10). Any non-2xx status aborts. Tests use a local `HttpServer`.
+        `m.txt`'s `source` line (step A10). Any non-2xx status aborts. Tests use a local `HttpServer`.
       - Details: the GET's own `Content-Length`/`Last-Modified` win over the HEAD's when present (in case
         the file changed in between). The mtime is set on the `.part` *before* the atomic rename, so the
         final file never exists with a wrong mtime. A failed or short download deletes the `.part` and
         keeps the old file. `--offline` with no local `.zst` is an error.
       - Deviation: `--dry-run` still downloads. The source is gitignored and needed to compute the
-        summary, so "writes nothing" (step 10) means nothing in the published output.
+        summary, so "writes nothing" (step A10) means nothing in the published output.
       - Checked for real: the first run re-downloaded the 311 MB file (the local copy's mtime was the
         earlier manual download time) in about 1.5 min with no progress output. The rerun only sent the HEAD.
-- [x] **4. Decompression.** `.zst` → `lichess_db_puzzle.csv` via `.part` + rename, only if the CSV is
+- [x] **A4. Decompression.** `.zst` → `lichess_db_puzzle.csv` via `.part` + rename, only if the CSV is
       missing or older than the `.zst`.
       - Done in `6a3bcec`: `Decompressor.ensure(repoDir, zst)` runs in `Main.run` after the download
         (also with `--offline` and `--dry-run`). It streams through aircompressor's `ZstdInputStream` into
@@ -336,7 +336,7 @@ its tests passing. The sections referenced hold the details.
         walks the frame structure (headers, block sizes, checksum) without decoding and drops skippable frames.
       - Checked for real: the 297 MB `.zst` decompresses to 1,182,147,689 bytes in about 3 s, byte-identical
         (SHA-256) to the earlier `zstd` CLI extraction. The rerun skips it.
-- [x] **5. CSV reader.** Stream the CSV into a `Puzzle` record (id, fen, moves, rating, RD, popularity,
+- [x] **A5. CSV reader.** Stream the CSV into a `Puzzle` record (id, fen, moves, rating, RD, popularity,
       plays, themes) without loading 1.1 GB of text at once. Skip the header, and reject or skip rows whose
       fields contain `;` or a newline. Tests on a small fixture CSV.
       - Done in `b9c10aa`: `Puzzle` record + `PuzzleCsvReader` (`next()` returning `null` at the end,
@@ -350,17 +350,17 @@ its tests passing. The sections referenced hold the details.
       - Quoting: the Lichess file has no `"` at all, so the fast path is a plain split on `,`. Quoted
         fields (`""` escapes, line breaks inside quotes) are still parsed per RFC 4180, so such a row is
         read correctly and then skipped rather than misaligning later rows.
-      - Not wired into `Main` yet; the planner (step 9) is its first user.
+      - Not wired into `Main` yet; the planner (step A9) is its first user.
       - Checked for real: the 1.18 GB CSV gives 6,217,718 puzzles with 0 skipped, max rating 3313, in
         about 2.6 s with a 256 MB heap.
-- [x] **6. Repo state reader.** Parse the existing `m.txt` and `d/*.txt` into the current state: bands,
+- [x] **A6. Repo state reader.** Parse the existing `m.txt` and `d/*.txt` into the current state: bands,
       slot lists, and puzzle id → (slot, line, stored rating). An empty repo gives an empty state.
       Round-trip tests.
       - Done in `f219b52`: `RepoStateReader.read(repoDir, slotLimit)` → `RepoState(manifest, files, orphanSlots)`
         with `index()` = puzzle id → `Location(slot, line, storedRating)` (line is 0-based after the header).
         Model records: `Manifest` (`built`, `source`, `bands`, `otherLines`; `parse`/`format`), `Band(lo, hi, slots)`,
         `SlotFile(slot, lines)` (`parse`/`format`), `StoredPuzzle(id, fen, moves, rating, themes)`. The
-        `format()` methods are what the writer (step 10) will use; read → format is byte-identical.
+        `format()` methods are what the writer (step A10) will use; read → format is byte-identical.
         No `m.txt` gives an empty state. `Main.run` reads the state right after the `.gitignore` guard and
         prints a one-line summary, so a broken repo fails before any download.
       - Manifest syntax decided (§3 updated): `rating lo hi slots a b [c d …]`, inclusive ranges in order, so
@@ -368,14 +368,14 @@ its tests passing. The sections referenced hold the details.
         Unknown keys are kept verbatim (`otherLines`) and written back after the bands; if such a line has a
         `slots` token, the ranges after it count as reserved, so the tool never allocates them.
       - Holes: an empty line in a slot file is a hole (`null` in `SlotFile.lines`), so later lines keep their
-        positions. Whether the writer leaves unfilled holes as empty lines is decided in steps 9/10; if it
+        positions. Whether the writer leaves unfilled holes as empty lines is decided in steps A9/A10; if it
         does, the prefab must skip empty lines.
       - Errors are `IOException`s (abort): missing `#m1`/`#v1` header, a malformed line, overlapping bands, a
         slot used twice or ≥ the slot limit, a missing band slot file, a duplicate puzzle id. `\r\n`, blank
         manifest lines and a missing final newline are tolerated. Only band slots are parsed (other keys'
         slots may be another format). `d/NNNNN.txt` files the manifest doesn't list are reported as
         `orphanSlots` for the writer to delete.
-- [x] **7. Quality (§4.1).** The floor check, a ranking comparator (popularity → plays → lower RD → seeded
+- [x] **A7. Quality (§4.1).** The floor check, a ranking comparator (popularity → plays → lower RD → seeded
       id hash), and per-band floor relaxation when a band can't reach its minimum file count.
       - Done in `ed905fb`: `Quality.passes(puzzle, floor)` (all bounds inclusive), `Quality.levels(config)`
         (normal floor, then `relaxedFloors` in order), and `Quality.ranking(seed)`: best first by higher
@@ -386,33 +386,33 @@ its tests passing. The sections referenced hold the details.
         hash would reshuffle which new puzzles get in.
       - Relaxation: `Quality.FloorCounter` counts a band's candidates per level in one streaming pass;
         `choose(minPuzzles)` returns the strictest level with ≥ `minPuzzlesPerBand()` (4000) passing, or
-        the loosest level with `reachedMinimum = false`. The planner (step 9) uses the band's chosen floor
-        for both staying and entry. Band layout (step 8) can use `reachedMinimum = false` to widen edge bands.
+        the loosest level with `reachedMinimum = false`. The planner (step A9) uses the band's chosen floor
+        for both staying and entry. Band layout (step A8) can use `reachedMinimum = false` to widen edge bands.
         `Quality.chooseFloor(config, candidates)` is the non-streaming convenience.
-      - Not wired into `Main` yet; steps 8–9 are its users.
-- [x] **8. Band layout.** On the first build, compute bands: 50 pts wide, with edge bands widened until
+      - Not wired into `Main` yet; steps A8–A9 are its users.
+- [x] **A8. Band layout.** On the first build, compute bands: 50 pts wide, with edge bands widened until
       each meets the minimum. Once published, bands are read from `m.txt` and never redrawn (§4.2 step 2).
       - Done in `6544242`: `BandLayout.Histogram` counts, per 50-pt cell aligned to multiples of the width
         (`1500..1549`), how many puzzles pass each floor level (one streaming pass). `BandLayout.compute`
         gives contiguous `Range(lo, hi)`s from the lowest to the highest cell with a candidate. A band
         "meets the minimum" if any floor level leaves ≥ `minPuzzlesPerBand()` (4000), the same test as the
-        per-band relaxation in step 7. Puzzles failing even the loosest floor don't count.
+        per-band relaxation in step A7. Puzzles failing even the loosest floor don't count.
       - Algorithm: the fullest cell is the peak. Below it, cells are grouped greedily upward from the bottom
         edge, a group closing as soon as it meets the minimum; above it, downward from the top edge. So each
         edge band is only as wide as needed, and the dense middle stays 50 wide. A leftover group next to
         the peak that never met the minimum joins the peak's band. If the whole range can't meet it, it's one
         band; no candidates give no bands. `BandLayout.forState` returns the published bands from `m.txt`
         unchanged when there are any (frozen), otherwise computes them.
-      - Ranges carry no slots yet (`Band` requires at least one); the planner (step 9) assigns them.
+      - Ranges carry no slots yet (`Band` requires at least one); the planner (step A9) assigns them.
       - Wired into `Main`: on a first build it streams the CSV once into the histogram and prints the layout;
-        with published bands it only prints them. Step 9 should fold its own CSV pass into this one.
+        with published bands it only prints them. Step A9 should fold its own CSV pass into this one.
       - Checked on the real CSV (about 3 s): **52 bands, 350–3199**. Only the top edge needed widening
         (`2900–3199`); `350–399` already meets the minimum with the relaxed floors. Nothing below 350
         or above 3199 passes even the loosest floor today.
-      - Follow-up for step 9: the outer bands end at the data's edges, so a future puzzle rated outside
+      - Follow-up for step A9: the outer bands end at the data's edges, so a future puzzle rated outside
         350–3199 has no band. The planner can append a new band for it (§4.2 step 2 allows new bands), or
         skip it. The prefab should clamp a player's rating to the nearest band.
-- [x] **9. Incremental planner (§4.2 steps 3–4).** A pure function `(currentState, newPuzzles,
+- [x] **A9. Incremental planner (§4.2 steps 3–4).** A pure function `(currentState, newPuzzles,
       config) → newState + change summary`. It keeps puzzles in place, removes gone or below-floor ones, moves
       only on band drift beyond the margin, rewrites stored ratings only past the margin, fills holes in
       place, tops up files, and allocates new slots only when needed. Tests:
@@ -423,7 +423,7 @@ its tests passing. The sections referenced hold the details.
       - the output is deterministic.
       - Done in `2ce82e0`: `Planner` (streaming: `new Planner(state, bands, config)`, `add(puzzle)` per CSV row,
         `finish()`; `Planner.plan(...)` for a whole list) → `Plan(state, summary, changedSlots, manifestChanged)`.
-        The new `RepoState` keeps `built`/`source`/other manifest lines as they were (the writer, step 10, sets
+        The new `RepoState` keeps `built`/`source`/other manifest lines as they were (the writer, step A10, sets
         `built`/`source`). `Summary` has per-band kept / rating-updated / content-updated / removed (gone, below
         floor) / drifted out / moved in / added / new slots / puzzles / files / holes, plus a count of puzzles
         rated outside every band. 17 tests, including the five listed.
@@ -446,8 +446,8 @@ its tests passing. The sections referenced hold the details.
         printed (on a first build that's a second pass, since the layout needs the full histogram first).
       - Checked on the real CSV (first build, dry run): about 10 s, 2.2 GB peak RSS, **1,966,090 puzzles in
         9,842 files** with the default budget. That's well above §3's estimate (about 7k files / 125 MB), because
-        the §4.1 floor is looser than the filter used there; to review in step 13 (e.g. lower `maxFilesPerBand`).
-- [x] **10. Writer.** Write only files whose content changed. Write `m.txt` (format in §3), `index.html`
+        the §4.1 floor is looser than the filter used there; to review in step A13 (e.g. lower `maxFilesPerBand`).
+- [x] **A10. Writer.** Write only files whose content changed. Write `m.txt` (format in §3), `index.html`
       (relative links + Lichess CC0 attribution), `README.md` and `.nojekyll`. Remove files for slots
       that are no longer used. `--dry-run` prints the summary and writes nothing.
       - Done in `4822cb8`: `Writer.write(repoDir, plan.state(), source, today, dryRun)` → `Result(manifest,
@@ -466,8 +466,8 @@ its tests passing. The sections referenced hold the details.
       - Checked on the real CSV in a scratch git repo (not `repository/`): first build wrote 9,846 files
         (9,842 data files) in about 10 s, **245 MB** of data (about 25 KB per 200-line file, above §3's
         ~18 KB estimate, since lines average ~125 bytes); the rerun wrote and deleted nothing. Size to review
-        in step 13 along with the file count.
-- [x] **11. Validator (§4.2 step 7).** Every manifest slot exists, parses, and is < the slot limit. No
+        in step A13 along with the file count.
+- [x] **A11. Validator (§4.2 step 7).** Every manifest slot exists, parses, and is < the slot limit. No
       duplicate ids. File size limits are respected. No staged file is over 1 MB. Abort before committing on any
       failure.
       - Done in `f092be3`: `Validator.validateRepo(git, config)` runs in `Main.run` after the writer and throws a
@@ -480,7 +480,7 @@ its tests passing. The sections referenced hold the details.
         their total ≤ `publishedSizeBudget` (500 MB). `git count-objects -v`'s `size-pack` over
         `packedSizeWarning` (700 MB) prints a warning only.
       - `Validator.checkStaged(git, max)` checks every blob in the index (`git ls-files -s` + one `git cat-file
-        --batch-check`), i.e. what the commit will contain. It isn't called yet: step 12 must call it after
+        --batch-check`), i.e. what the commit will contain. It isn't called yet: step A12 must call it after
         `git add` and before `git commit`. `Git` gained a `run(byte[] stdin, …)` overload for it.
       - `--dry-run` writes nothing, so it runs `Validator.validatePlanned` instead: the planned manifest and every
         band slot file are formatted, parsed back and compared, with the same limit, size, budget and duplicate checks
@@ -488,7 +488,7 @@ its tests passing. The sections referenced hold the details.
       - Checked on the real CSV (first build in a scratch git repo, not `repository/`): validation passes with
         9,842 slot files, 1,966,090 puzzles, 9,847 published files, 254.3 MB; the whole run takes about 15 s.
         The rerun is still a no-op and validates the same.
-- [x] **12. Commit and push (§4.2 step 8).** `git add` the output, then one commit on top
+- [x] **A12. Commit and push (§4.2 step 8).** `git add` the output, then one commit on top
       (`Update puzzles from Lichess DB <yyyy-mm>`) and `git push`, unless `--no-push`. Print the
       per-band summary. Never force-push.
       - Done in `de8cb2e`: `Publisher.publish(git, message, maxStagedFileSize, noPush)` runs last in `Main.run`.
@@ -508,7 +508,7 @@ its tests passing. The sections referenced hold the details.
         unforced, remote choice).
       - Checked on the real CSV in a scratch git repo (not `repository/`, `--offline --no-push`): about 23 s, one
         commit of 9,846 files after the separate `.gitignore` commit; the rerun prints `nothing to commit`.
-- [x] **13. First full build (local only).** Run with `--no-push` on the real CSV. Review the band layout,
+- [x] **A13. First full build (local only).** Run with `--no-push` on the real CSV. Review the band layout,
       files per band, total size (expect about 7k files / 125 MB), and a few sample files by hand. Then rerun
       and confirm nothing changes.
       - Done in `5260f5f`: `Config.defaults()` now caps bands at **150 files** (was 250). With 250 the real build was
@@ -517,7 +517,7 @@ its tests passing. The sections referenced hold the details.
         later without moving anything, but lowering it never trims a band, so it starts smaller.
       - Built in `repository/` (`--offline --no-push`, about 19 s): the tool made one local commit `666f53c`
         (`Update puzzles from Lichess DB 2026-12`, 6,510 files incl. the untracked `.gitignore`, which already had all
-        three lines, so there was no separate `.gitignore` commit). Not pushed; step 14 pushes it.
+        three lines, so there was no separate `.gitignore` commit). Not pushed; step B1 pushes it.
       - Layout: 52 bands, 350–3199, slots 0–6504; 50 wide except `2900–3199`. Floor L1 (RD ≤ 120) in `350–399` and
         2800+, L0 elsewhere. Bands 550–2399 have 150 files (36 bands); the 15 edge bands have 24–136.
         Validated: 168.4 MB published, packed git 68.5 MB, files 2–31 KB (the last file of a band is short).
@@ -525,14 +525,14 @@ its tests passing. The sections referenced hold the details.
         CSV rows; every line's rating is inside its band, no duplicate ids, no holes. Within a band, files are filled
         best-ranked first, so `d/00000` holds the band's most popular puzzles. All of `350–399` is rated 399.
       - Rerun: `kept 1299556`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `666f53c`.
-- [x] **13a. No blank lines.** The planner deletes a removed puzzle's line (later lines shift) instead of
+- [x] **A14. No blank lines.** The planner deletes a removed puzzle's line (later lines shift) instead of
       leaving a hole. The writer never writes blank lines, and the validator and the repo state reader reject
       them. Remove hole tracking and the `holes` summary column. Update the tests: a deleted puzzle's line
       disappears, and the replacement goes wherever the fill step places it.
       - Done in `b820771`: pass 1 of `Planner.finish` simply leaves out removed puzzles (gone, below floor,
         drifted), so later lines shift up; the hole-filling loop and the trailing-hole trim are gone. Filling is
         now: top up files shorter than the target (new lines at the end, files in slot order), then new slots
-        (shuffled placement is 13b). `BandSummary.holes` and the `holes` column in `Main.bandTable` / the totals
+        (shuffled placement is A15). `BandSummary.holes` and the `holes` column in `Main.bandTable` / the totals
         line are removed.
       - `SlotFile` no longer allows `null` entries (`List.copyOf`), and `SlotFile.parse` throws on a blank line
         (`d/NNNNN.txt line N: blank line`, a trailing blank line included). So the writer can't produce one, and
@@ -543,30 +543,30 @@ its tests passing. The sections referenced hold the details.
       - Tests: a deleted puzzle's line disappears and the best candidate is appended to that file; removed
         lines shift and a later new puzzle goes at the end of the first short file; blank lines (inside and
         trailing) are rejected by the reader and the validator; the band table has no `holes` column.
-      - Checked on `repository/` (`--offline --no-push --dry-run`): reads the step-13 build (no blank lines) and
+      - Checked on `repository/` (`--offline --no-push --dry-run`): reads the step-A13 build (no blank lines) and
         is still a no-op.
-      - Superseded: the hole notes under steps 6 and 9.
-- [ ] **13b. Shuffle placement.** On the first build, place each band's chosen puzzles into its files in a
+      - Superseded: the hole notes under steps A6 and A9.
+- [ ] **A15. Shuffle placement.** On the first build, place each band's chosen puzzles into its files in a
       seeded-random order (the selection is still best-ranked, §4.1). On updates, new puzzles go into
       files below the target size in seeded-random order (§4.2 step 4). Deterministic for the same input. Test that a band's
       files have similar average popularity and rating spread, and that a rerun is still a no-op.
-- [ ] **13c. Files per band as an average.** Replace the 150 hard cap with: a target average of about 150 files
+- [ ] **A16. Files per band as an average.** Replace the 150 hard cap with: a target average of about 150 files
       per band (config), allocated in proportion to each band's eligible supply (puzzles passing its floor).
       Re-normalize after clamping to the minimum of about 20 and the **hard cap of 300**. A published band's budget only grows;
       it never forces removals. Tests for the allocation (proportional, clamped, about the right total).
-- [ ] **13d. CSV rebuild only when older.** `Decompressor` rebuilds the CSV only if it is missing or its mtime is
-      **older** than the `.zst`'s, and still sets the CSV's mtime to the `.zst`'s. Update the tests and the step 4 notes.
-- [ ] **13e. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
+- [ ] **A17. CSV rebuild only when older.** `Decompressor` rebuilds the CSV only if it is missing or its mtime is
+      **older** than the `.zst`'s, and still sets the CSV's mtime to the `.zst`'s. Update the tests and the step A4 notes.
+- [ ] **A18. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
       reset `repository/` to no commits (`git -C repository update-ref -d HEAD`; this is a reset, not a commit)
       and delete the generated files (`m.txt`, `d/`, `index.html`, `README.md`, `.nojekyll`). Keep `.gitignore`
       and the CSV/zst. Run the full build with `--offline --no-push`. Review the files per band, total size
       (budget 500 MB), files with no blank lines, and the quality mix across a band's files.
       Rerun and confirm nothing changes.
-- [ ] **14. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
+- [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
       `d/NNNNN.txt` load over HTTPS without redirects.
-- [ ] **15. Monthly refresh check.** On the next Lichess release (or a simulated one from a perturbed
+- [ ] **B2. Monthly refresh check.** On the next Lichess release (or a simulated one from a perturbed
       CSV), run the update and confirm churn is a few % of lines and history is a normal new commit.
-- [ ] **16. (Later, optional) Automation.** A scheduled GitHub Action that runs the tool monthly.
+- [ ] **B3. (Later, optional) Automation.** A scheduled GitHub Action that runs the tool monthly.
 
