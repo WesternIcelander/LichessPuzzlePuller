@@ -479,9 +479,26 @@ its tests passing. The sections referenced hold the details.
       - Checked on the real CSV (first build in a scratch git repo, not `repository/`): validation passes with
         9,842 slot files, 1,966,090 puzzles, 9,847 published files, 254.3 MB; the whole run takes about 15 s.
         The rerun is still a no-op and validates the same.
-- [ ] **12. Commit and push (§4.2 step 8).** `git add` the output, then one commit on top
+- [x] **12. Commit and push (§4.2 step 8).** `git add` the output, then one commit on top
       (`Update puzzles from Lichess DB <yyyy-mm>`) and `git push`, unless `--no-push`. Print the
       per-band summary. Never force-push.
+      - Done in `de8cb2e`: `Publisher.publish(git, message, maxStagedFileSize, noPush)` runs last in `Main.run`.
+        It does `git add -A` (the gitignored CSV/zst/part never get in), then `Validator.checkStaged`; on failure
+        it unstages (`git reset`, or `git rm --cached` before the first commit), keeps the working tree, and
+        aborts. If anything is staged it makes one normal commit; the message's `<yyyy-mm>` is the UTC month of the
+        source's `Last-Modified` (same as `m.txt`'s `source`). Nothing staged means no commit.
+      - Push: a plain `git push` (never `--force`) to the branch's upstream; with no upstream yet, to `origin`
+        (or the only remote) with `--set-upstream`, same branch name. Detached HEAD, no remote, or several remotes
+        without `origin` are errors. A rejected push aborts with exit 1 and keeps the local commit. The push also
+        runs when nothing new was committed, so commits from an earlier `--no-push` run go out; a repo with no
+        commits at all pushes nothing. `--dry-run` commits and pushes nothing (it prints the would-be message).
+      - Summary: `Main` prints a per-band table (floor level, new band, kept / rating / content updated / removed /
+        moved in / moved out / added / new slots / puzzles / files / holes; zeros shown as `.`) plus the totals,
+        then one `Commit:` line. 11 tests against a temp repo with a local bare remote (first push sets the
+        upstream, commit on top with only the changes, no-op, `--no-push`, oversized file, rejected push stays
+        unforced, remote choice).
+      - Checked on the real CSV in a scratch git repo (not `repository/`, `--offline --no-push`): about 23 s, one
+        commit of 9,846 files after the separate `.gitignore` commit; the rerun prints `nothing to commit`.
 - [ ] **13. First full build (local only).** Run with `--no-push` on the real CSV. Review the band layout,
       files per band, total size (expect about 7k files / 125 MB), and a few sample files by hand. Then rerun
       and confirm nothing changes.
