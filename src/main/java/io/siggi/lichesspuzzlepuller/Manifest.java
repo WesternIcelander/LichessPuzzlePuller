@@ -15,10 +15,14 @@ import java.util.TreeSet;
  * source lichess_db_puzzle 2026-12
  * rating 500 549 slots 0 19
  * rating 550 599 slots 20 39 4000 4004
+ * daily 2020 2026
  * </pre>
  * {@code rating lo hi slots a b [c d …]}: puzzles rated {@code lo..hi} (inclusive) are in the slots of
  * the inclusive ranges {@code a..b}, {@code c..d}, …, in that order. A band that grows later gets
  * more ranges appended, so its existing slots never move.
+ * <p>
+ * {@code daily first last}: the files {@code daily/first.txt … daily/last.txt} are published (PLAN.md §3
+ * Daily puzzles). The line is absent when there are no daily files.
  * <p>
  * Lines with any other key are kept verbatim in {@link #otherLines()} (old prefabs and this tool
  * ignore unknown keys, but the tool must not drop them). If such a line contains a {@code slots}
@@ -27,10 +31,35 @@ import java.util.TreeSet;
  *
  * @param built  value of the {@code built} line, or {@code null} if absent
  * @param source value of the {@code source} line, or {@code null} if absent
+ * @param daily  the {@code daily} line's years, or {@code null} if absent
  */
-public record Manifest(String built, String source, List<Band> bands, List<String> otherLines) {
+public record Manifest(String built, String source, List<Band> bands, DailyRange daily, List<String> otherLines) {
     public static final String FILE_NAME = "m.txt";
     public static final String HEADER = "#m1";
+
+    /** The published daily years, {@code first..last} inclusive. */
+    public record DailyRange(int first, int last) {
+        public DailyRange {
+            if (first < 1000 || last > 9999 || first > last) {
+                throw new IllegalArgumentException("bad daily range " + first + " " + last);
+            }
+        }
+
+        @Override
+        public String toString() {
+            return first + " " + last;
+        }
+    }
+
+    /** A manifest without a {@code daily} line. */
+    public Manifest(String built, String source, List<Band> bands, List<String> otherLines) {
+        this(built, source, bands, null, otherLines);
+    }
+
+    /** This manifest with {@code daily} replaced. */
+    public Manifest withDaily(DailyRange daily) {
+        return new Manifest(built, source, bands, daily, otherLines);
+    }
 
     public Manifest {
         bands = List.copyOf(bands);
@@ -84,6 +113,7 @@ public record Manifest(String built, String source, List<Band> bands, List<Strin
         }
         String built = null, source = null;
         List<Band> bands = new ArrayList<>();
+        DailyRange daily = null;
         List<String> other = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) {
             String line = lines.get(i);
@@ -106,6 +136,11 @@ public record Manifest(String built, String source, List<Band> bands, List<Strin
                         }
                         bands.add(new Band(parseInt(t[1]), parseInt(t[2]), parseRanges(t, 4)));
                     }
+                    case "daily" -> {
+                        if (daily != null) throw new IllegalArgumentException("second 'daily' line");
+                        if (t.length != 3) throw new IllegalArgumentException("expected 'daily first last'");
+                        daily = new DailyRange(parseInt(t[1]), parseInt(t[2]));
+                    }
                     default -> {
                         int k = List.of(t).indexOf("slots");
                         if (k >= 0) parseRanges(t, k + 1); // validate now
@@ -118,7 +153,7 @@ public record Manifest(String built, String source, List<Band> bands, List<Strin
         }
         Manifest m;
         try {
-            m = new Manifest(built, source, bands, other);
+            m = new Manifest(built, source, bands, daily, other);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(FILE_NAME + ": " + e.getMessage(), e);
         }
@@ -130,7 +165,7 @@ public record Manifest(String built, String source, List<Band> bands, List<Strin
         return m;
     }
 
-    /** The manifest text: header, {@code built}, {@code source}, bands in order, then other lines. */
+    /** The manifest text: header, {@code built}, {@code source}, bands in order, {@code daily}, then other lines. */
     public String format() {
         StringBuilder sb = new StringBuilder(HEADER).append('\n');
         if (built != null) sb.append("built ").append(built).append('\n');
@@ -146,6 +181,7 @@ public record Manifest(String built, String source, List<Band> bands, List<Strin
             }
             sb.append('\n');
         }
+        if (daily != null) sb.append("daily ").append(daily).append('\n');
         for (String line : otherLines) sb.append(line).append('\n');
         return sb.toString();
     }

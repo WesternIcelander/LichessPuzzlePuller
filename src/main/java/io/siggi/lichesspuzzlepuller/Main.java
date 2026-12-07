@@ -50,6 +50,8 @@ public class Main {
         System.out.println(state.isEmpty() ? "Published: nothing yet (first build)"
                 : "Published: " + state.bands().size() + " bands, " + state.files().size() + " slot files, "
                 + state.index().size() + " puzzles"
+                + (state.daily().isEmpty() ? "" : ", " + state.dailyIndex().size() + " daily puzzles in "
+                + state.daily().size() + " years")
                 + (state.orphanSlots().isEmpty() ? "" : ", " + state.orphanSlots().size() + " orphan slot files"));
         // §4.2 step 1: fetch the source unless it's up to date (or --offline).
         SourceDownloader.Result source = new SourceDownloader().fetch(options.repositoryDir(), options.offline());

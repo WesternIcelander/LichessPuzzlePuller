@@ -27,6 +27,9 @@ import java.util.regex.Pattern;
  *       are written <b>only if their bytes differ</b> from what is on disk, so git sees no diff for
  *       unchanged files.</li>
  *   <li>{@code d/NNNNN.txt} files whose slot the new manifest doesn't use (bands or other keys) are deleted.</li>
+ *   <li>Each year of daily puzzles with at least one line is written to {@code daily/YYYY.txt} (only if it changed);
+ *       {@code daily/YYYY.txt} files of other years are deleted. {@code m.txt}'s {@code daily first last} line is
+ *       set from those years ({@link RepoState#dailyRange()}), or left out if there are none.</li>
  *   <li>{@code m.txt} gets {@code source lichess_db_puzzle <yyyy-mm>} from the source date. Its
  *       {@code built} date is today only if anything else changes (a data file, the bands, the source,
  *       or one of the static files); otherwise the old {@code built} line is kept, so a rerun is a no-op.</li>
@@ -95,6 +98,9 @@ public final class Writer {
         // Everything except m.txt, in a stable order: data files by slot, then the static files.
         Map<String, String> wanted = new LinkedHashMap<>();
         for (SlotFile f : state.files().values()) wanted.put(SlotFile.fileName(f.slot()), f.format());
+        for (DailyFile f : state.daily().values()) {
+            if (!f.lines().isEmpty()) wanted.put(DailyFile.fileName(f.year()), f.format());
+        }
         wanted.put(INDEX_HTML, indexHtml());
         wanted.put(README_MD, readme());
         wanted.put(NOJEKYLL, "");
@@ -119,15 +125,30 @@ public final class Writer {
             names.sort(null);
             deleted.addAll(names);
         }
+        Path dailyDir = repoDir.resolve(DailyFile.DIR);
+        if (Files.isDirectory(dailyDir)) {
+            List<String> names = new ArrayList<>();
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(dailyDir)) {
+                for (Path p : ds) {
+                    String rel = DailyFile.DIR + "/" + p.getFileName();
+                    if (RepoStateReader.DAILY_FILE.matcher(p.getFileName().toString()).matches()
+                            && Files.isRegularFile(p) && !wanted.containsKey(rel)) {
+                        names.add(rel);
+                    }
+                }
+            }
+            names.sort(null);
+            deleted.addAll(names);
+        }
 
         // m.txt: keep the old `built` unless something changes.
-        Manifest planned = state.manifest();
+        Manifest planned = state.manifest().withDaily(state.dailyRange());
         Path manifestFile = repoDir.resolve(Manifest.FILE_NAME);
         Manifest keepBuilt = new Manifest(planned.built() != null ? planned.built() : today.toString(), source,
-                planned.bands(), planned.otherLines());
+                planned.bands(), planned.daily(), planned.otherLines());
         boolean changed = !written.isEmpty() || !deleted.isEmpty() || differs(manifestFile, keepBuilt.format());
         Manifest manifest = changed
-                ? new Manifest(today.toString(), source, planned.bands(), planned.otherLines())
+                ? new Manifest(today.toString(), source, planned.bands(), planned.daily(), planned.otherLines())
                 : keepBuilt;
         String manifestText = manifest.format();
         boolean writeManifest = differs(manifestFile, manifestText);
@@ -189,6 +210,8 @@ public final class Writer {
                 <li><a href="m.txt">m.txt</a>: the manifest. It maps rating bands to data files.</li>
                 <li><code>d/NNNNN.txt</code>: the data files, one puzzle per line
                 (<code>id;fen;moves;rating;themes</code>).</li>
+                <li><code>daily/YYYY.txt</code>: the Lichess daily puzzles of one year, one per line
+                (<code>YYYY-MM-DD;id;fen;moves;rating;themes</code>).</li>
                 <li><a href="README.md">README.md</a>: the file formats in detail.</li>
                 </ul>
                 <h2>Credits</h2>
@@ -216,6 +239,7 @@ public final class Writer {
                   - `source lichess_db_puzzle yyyy-mm`: the Lichess database release it was built from.
                   - `rating lo hi slots a b [c d …]`: puzzles rated `lo..hi` (inclusive) are in the data files of
                     the inclusive slot ranges `a..b`, `c..d`, …
+                  - `daily first last`: the years `first..last` of daily puzzles are published (see below).
                   - Readers ignore keys they don't know.
                 - `d/NNNNN.txt`: data slot `NNNNN` (five digits). The first line is the format, `#v1`. Each other
                   line is one puzzle, `id;fen;moves;rating;themes`:
@@ -224,6 +248,10 @@ public final class Writer {
                   - `themes` are space-separated Lichess puzzle themes.
                   - There are no blank lines. The number of puzzles per file varies, so count the lines.
                 - Slots the manifest doesn't list don't exist.
+                - `daily/YYYY.txt`: the Lichess daily puzzles of UTC year `YYYY`. The first line is the format, `#d1`.
+                  Each other line is `YYYY-MM-DD;id;fen;moves;rating;themes`: the UTC day, then the same fields as
+                  in `d/`. Lines are sorted by day, with no blank lines. A day can have no line (show the nearest earlier
+                  day's) or more than one (show the last). Years outside the manifest's `daily` range don't exist.
 
                 Data files are updated in place each month. Removed puzzles' lines are deleted, so line
                 positions can shift; they carry no meaning.

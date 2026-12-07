@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +22,9 @@ import java.util.TreeSet;
  *   <li>No puzzle id appears twice, and no {@code d/NNNNN.txt} file is left that the manifest doesn't list.</li>
  *   <li>No published file (everything {@code git add -A} would stage) is over {@link Config#maxStagedFileSize()},
  *       and together they stay within {@link Config#publishedSizeBudget()}.</li>
+ *   <li>Every {@code daily/YYYY.txt} parses as {@code #d1}: its dates are in year {@code YYYY} and sorted, no blank lines,
+ *       no id on two days anywhere in {@code daily/}, and none is empty. {@code m.txt}'s {@code daily first last} line
+ *       names exactly the first and last of those years, and is absent when there are none.</li>
  *   <li>A warning (not a failure) when the packed git size passes {@link Config#packedSizeWarning()}.</li>
  * </ul>
  * {@link #validatePlanned} does the same checks on a planned state in memory, for {@code --dry-run}, which
@@ -60,19 +64,23 @@ public final class Validator {
      *
      * @param slotFiles      band slot files
      * @param puzzles        puzzles in them
-     * @param publishedFiles files that are (or would be) published
+     * @param dailyFiles     {@code daily/YYYY.txt} files
+ * @param dailyPuzzles   lines in them
+ * @param publishedFiles files that are (or would be) published
      * @param publishedBytes their total size
      * @param packedBytes    the repo's packed git size ({@code size-pack}), or -1 if unknown
      * @param warnings       problems that don't abort
      */
-    public record Result(int slotFiles, int puzzles, int publishedFiles, long publishedBytes, long packedBytes,
+    public record Result(int slotFiles, int puzzles, int dailyFiles, int dailyPuzzles, int publishedFiles, long publishedBytes, long packedBytes,
                          List<String> warnings) {
         public Result {
             warnings = List.copyOf(warnings);
         }
 
         public String describe() {
-            return slotFiles + " slot files, " + puzzles + " puzzles, " + publishedFiles + " published files, "
+            return slotFiles + " slot files, " + puzzles + " puzzles, "
+                    + (dailyFiles == 0 ? "" : dailyFiles + " daily files, " + dailyPuzzles + " daily puzzles, ")
+                    + publishedFiles + " published files, "
                     + mb(publishedBytes) + (packedBytes >= 0 ? ", packed git " + mb(packedBytes) : "");
         }
 
@@ -99,6 +107,7 @@ public final class Validator {
             problems.add(SlotFile.fileName(slot) + " exists but m.txt doesn't list it");
         }
         checkOtherSlots(repoDir, state.manifest(), problems);
+        checkDaily(state.manifest(), state.daily(), problems);
 
         // Everything `git add -A` would stage: tracked files plus untracked, non-ignored ones.
         long total = 0;
@@ -167,6 +176,25 @@ public final class Validator {
         }
         checkDuplicateIds(files, problems);
         checkOtherSlots(repoDir, parsed, problems);
+        SortedMap<Integer, DailyFile> daily = new TreeMap<>();
+        for (DailyFile f : planned.daily().values()) {
+            if (f.lines().isEmpty()) continue; // not written (the writer leaves out empty years)
+            byte[] bytes = f.format().getBytes(StandardCharsets.UTF_8);
+            try {
+                DailyFile back = DailyFile.parse(f.year(), new String(bytes, StandardCharsets.UTF_8));
+                if (!back.equals(f)) problems.add(DailyFile.fileName(f.year()) + " doesn't read back as written");
+                daily.put(f.year(), back);
+            } catch (IllegalArgumentException e) {
+                problems.add(e.getMessage());
+            }
+            if (bytes.length > config.maxStagedFileSize()) {
+                problems.add(DailyFile.fileName(f.year()) + " would be " + bytes.length
+                        + " bytes, over the file limit of " + config.maxStagedFileSize());
+            }
+            total += bytes.length;
+            count++;
+        }
+        checkDaily(parsed, daily, problems);
         for (int slot : parsed.reservedSlots()) {
             Path file = repoDir.resolve(SlotFile.fileName(slot));
             if (Files.isRegularFile(file)) {
@@ -180,7 +208,7 @@ public final class Validator {
         }
         checkBudget(total, config, problems);
         if (!problems.isEmpty()) throw new ValidationException(problems);
-        RepoState state = new RepoState(parsed, files, new TreeSet<>());
+        RepoState state = new RepoState(parsed, files, new TreeSet<>(), daily);
         return finish(git, config, state, count, total);
     }
 
@@ -245,7 +273,9 @@ public final class Validator {
         }
         int puzzles = 0;
         for (SlotFile f : state.files().values()) puzzles += f.puzzleCount();
-        return new Result(state.files().size(), puzzles, count, total, packed, warnings);
+        int dailyPuzzles = 0;
+        for (DailyFile f : state.daily().values()) dailyPuzzles += f.lines().size();
+        return new Result(state.files().size(), puzzles, state.daily().size(), dailyPuzzles, count, total, packed, warnings);
     }
 
     /** Slots listed by other manifest keys: the file must exist and start with a {@code #} format line. */
@@ -263,6 +293,32 @@ public final class Validator {
             if (head.length == 0 || head[0] != '#') {
                 problems.add(SlotFile.fileName(slot) + " doesn't start with a '#' format line");
             }
+        }
+    }
+
+    /**
+     * Daily files: none is empty, no id is on two days across years, and the manifest's {@code daily} line matches
+     * the years present. (Each file's own checks, year, order, blank lines and ids, are done when it's parsed.)
+     */
+    private static void checkDaily(Manifest manifest, SortedMap<Integer, DailyFile> daily, List<String> problems) {
+        Map<String, LocalDate> seen = new HashMap<>();
+        for (DailyFile f : daily.values()) {
+            if (f.lines().isEmpty()) problems.add(DailyFile.fileName(f.year()) + " has no puzzles");
+            for (DailyPuzzle d : f.lines()) {
+                LocalDate prev = seen.putIfAbsent(d.id(), d.date());
+                if (prev != null) {
+                    problems.add("daily puzzle " + d.id() + " appears twice: " + prev + " and " + d.date());
+                }
+            }
+        }
+        Manifest.DailyRange want = daily.isEmpty() ? null : new Manifest.DailyRange(daily.firstKey(), daily.lastKey());
+        Manifest.DailyRange have = manifest.daily();
+        if (want == null && have != null) {
+            problems.add(Manifest.FILE_NAME + " says 'daily " + have + "' but there are no daily files");
+        } else if (want != null && have == null) {
+            problems.add(Manifest.FILE_NAME + " has no 'daily' line, but daily files cover " + want);
+        } else if (want != null && !want.equals(have)) {
+            problems.add(Manifest.FILE_NAME + " says 'daily " + have + "' but the daily files cover " + want);
         }
     }
 

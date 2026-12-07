@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 
 /**
  * Reads the published state from a repository directory: {@code m.txt} and the {@code d/NNNNN.txt}
- * files of its rating bands (PLAN.md §4.2). No {@code m.txt} means an empty repo.
+ * files of its rating bands (PLAN.md §4.2), and the {@code daily/YYYY.txt} files (§3 Daily puzzles).
+ * No {@code m.txt} means an empty repo.
  * <p>
  * Slots listed by other manifest keys are not read (their format is not ours to know). Slot files in
  * {@code d/} that the manifest doesn't list are reported as orphans. Anything inconsistent (a bad
@@ -24,6 +25,7 @@ import java.util.regex.Pattern;
 public final class RepoStateReader {
     public static final String DATA_DIR = "d";
     private static final Pattern SLOT_FILE = Pattern.compile("(\\d{5})\\.txt");
+    static final Pattern DAILY_FILE = Pattern.compile("(\\d{4})\\.txt");
 
     private RepoStateReader() {
     }
@@ -72,10 +74,35 @@ public final class RepoStateReader {
             }
         }
 
+        SortedMap<Integer, DailyFile> daily = readDaily(repoDir);
+
         try {
-            return new RepoState(manifest, files, orphans);
+            return new RepoState(manifest, files, orphans, daily);
         } catch (IllegalArgumentException e) {
             throw new IOException(e.getMessage(), e);
         }
+    }
+
+    /**
+     * Reads every {@code daily/YYYY.txt} file, whatever the manifest's {@code daily} line says (the validator
+     * compares the two). Other names in {@code daily/} are ignored.
+     */
+    static SortedMap<Integer, DailyFile> readDaily(Path repoDir) throws IOException {
+        SortedMap<Integer, DailyFile> daily = new TreeMap<>();
+        Path dir = repoDir.resolve(DailyFile.DIR);
+        if (!Files.isDirectory(dir)) return daily;
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
+            for (Path p : ds) {
+                Matcher m = DAILY_FILE.matcher(p.getFileName().toString());
+                if (!m.matches() || !Files.isRegularFile(p)) continue;
+                int year = Integer.parseInt(m.group(1));
+                try {
+                    daily.put(year, DailyFile.parse(year, Files.readString(p, StandardCharsets.UTF_8)));
+                } catch (IllegalArgumentException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+            }
+        }
+        return daily;
     }
 }

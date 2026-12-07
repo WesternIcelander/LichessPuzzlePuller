@@ -373,10 +373,10 @@ public final class Planner {
         }
 
         Manifest old = state.manifest();
-        Manifest manifest = new Manifest(old.built(), old.source(), newBands, old.otherLines());
+        Manifest manifest = new Manifest(old.built(), old.source(), newBands, old.daily(), old.otherLines());
         SortedSet<Integer> orphans = new TreeSet<>(state.orphanSlots());
         orphans.removeAll(reusedOrphans);
-        RepoState newState = new RepoState(manifest, newFiles, orphans);
+        RepoState newState = new RepoState(manifest, newFiles, orphans, state.daily());
 
         SortedSet<Integer> changed = new TreeSet<>();
         for (SlotFile f : newFiles.values()) {
