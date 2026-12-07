@@ -330,9 +330,9 @@ its tests passing. The sections referenced hold the details.
         (also with `--offline` and `--dry-run`). It streams through aircompressor's `ZstdInputStream` into
         `lichess_db_puzzle.csv.part`, sets the `.part`'s mtime to the `.zst`'s, then renames atomically.
         A corrupt or truncated `.zst` deletes the `.part` and keeps the old CSV.
-      - Deviation: the CSV is rebuilt when its mtime *differs* from the `.zst`'s (to the second), not only
-        when it's older. A new download gets `Last-Modified` as its mtime, which can be earlier than a CSV
-        extracted later from the previous file, so "older than" could miss it.
+      - The CSV is rebuilt only when its mtime is *older* than the `.zst`'s (to the second). (At first it was
+        rebuilt whenever the mtimes differed; A17 changed it back to "older", as planned.) Since the CSV always
+        gets the `.zst`'s mtime, a newly downloaded `.zst` with a later `Last-Modified` is still newer.
       - Found on the real file: it starts with (and pzstd-style, puts before each frame) zstd **skippable
         frames**, which aircompressor 2.0.3 rejects (`Invalid magic prefix: 184d2a50`). `SkippableFrameFilter`
         walks the frame structure (headers, block sizes, checksum) without decoding and drops skippable frames.
@@ -593,8 +593,12 @@ its tests passing. The sections referenced hold the details.
       - Checked on the real CSV (first build, dry run in a scratch git repo, about 13 s): 52 bands, **7,800 files,
         1,560,000 puzzles, 201 MB**. Budgets 20–300: `950–999`, `1100–1199` hit 300; 1300–1649 have 278–299; 15 edge
         bands get the minimum or a little more (20–46). `repository/` untouched; A18 rebuilds it.
-- [ ] **A17. CSV rebuild only when older.** `Decompressor` rebuilds the CSV only if it is missing or its mtime is
+- [x] **A17. CSV rebuild only when older.** `Decompressor` rebuilds the CSV only if it is missing or its mtime is
       **older** than the `.zst`'s, and still sets the CSV's mtime to the `.zst`'s. Update the tests and the step A4 notes.
+      - Done in `d32f8fc`: `Decompressor.isUpToDate` is now "CSV exists and its mtime, truncated to the second, is not
+        before the `.zst`'s". The rebuilt CSV still gets the `.zst`'s mtime. Tests: the "differs even if newer" test is
+        replaced by `skipsWhenCsvIsNewer` and `subSecondDifferenceCountsAsEqual`; missing, older and newer-`.zst`
+        cases still rebuild. A4's notes updated.
 - [ ] **A18. Fresh first build.** `repository/`'s only commit (`666f53c`) was never pushed, so start over:
       reset `repository/` to no commits (`git -C repository update-ref -d HEAD`; this is a reset, not a commit)
       and delete the generated files (`m.txt`, `d/`, `index.html`, `README.md`, `.nojekyll`). Keep `.gitignore`
