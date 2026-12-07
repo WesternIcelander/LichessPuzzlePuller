@@ -320,9 +320,23 @@ its tests passing. The sections referenced hold the details.
         walks the frame structure (headers, block sizes, checksum) without decoding and drops skippable frames.
       - Checked for real: the 297 MB `.zst` decompresses to 1,182,147,689 bytes in about 3 s, byte-identical
         (SHA-256) to the earlier `zstd` CLI extraction. The rerun skips it.
-- [ ] **5. CSV reader.** Stream the CSV into a `Puzzle` record (id, fen, moves, rating, RD, popularity,
+- [x] **5. CSV reader.** Stream the CSV into a `Puzzle` record (id, fen, moves, rating, RD, popularity,
       plays, themes) without loading 1.1 GB of text at once. Skip the header, and reject or skip rows whose
       fields contain `;` or a newline. Tests on a small fixture CSV.
+      - Done in `b9c10aa`: `Puzzle` record + `PuzzleCsvReader` (`next()` returning `null` at the end,
+        `stream()`, and `forEach(path, action)` returning row/skip counts plus the first 10 skip reasons
+        as `line N: reason`). It reads line by line through a 64 KB `BufferedReader`, and finds the columns
+        by header name (a BOM is ignored), so a reordered or extended header still works. A missing column,
+        an empty file or an unterminated quote is an `IOException`.
+      - Rows are skipped (counted, never thrown) if they have too few fields, an empty id/FEN/moves, a
+        `;`, `\n` or `\r` in id/FEN/moves/themes, or a number that doesn't parse. Empty themes are allowed,
+        and so is negative popularity. Fields the tool drops (`GameUrl`, `OpeningTags`, …) aren't checked.
+      - Quoting: the Lichess file has no `"` at all, so the fast path is a plain split on `,`. Quoted
+        fields (`""` escapes, line breaks inside quotes) are still parsed per RFC 4180, so such a row is
+        read correctly and then skipped rather than misaligning later rows.
+      - Not wired into `Main` yet; the planner (step 9) is its first user.
+      - Checked for real: the 1.18 GB CSV gives 6,217,718 puzzles with 0 skipped, max rating 3313, in
+        about 2.6 s with a 256 MB heap.
 - [ ] **6. Repo state reader.** Parse the existing `m.txt` and `d/*.txt` into the current state: bands,
       slot lists, and puzzle id → (slot, line, stored rating). An empty repo gives an empty state.
       Round-trip tests.
