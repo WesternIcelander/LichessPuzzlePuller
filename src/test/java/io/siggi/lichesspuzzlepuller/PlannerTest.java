@@ -45,15 +45,28 @@ class PlannerTest {
         return f.lines().stream().map(StoredPuzzle::id).toList();
     }
 
+    private static Set<String> idSet(SlotFile f) {
+        return new TreeSet<>(ids(f));
+    }
+
+    /** The ids of all files of the band starting at {@code lo}. */
+    private static Set<String> bandIds(RepoState s, int lo) {
+        Set<String> out = new TreeSet<>();
+        for (Band b : s.bands()) if (b.lo() == lo) for (int slot : b.slots()) out.addAll(ids(s.files().get(slot)));
+        return out;
+    }
+
     @Test
-    void firstBuildFillsBandsInRankOrderWithContiguousSlots() {
+    void firstBuildFillsBandsInShuffledOrderWithContiguousSlots() {
         List<Puzzle> in = concat(band("a", 1500, 6), band("b", 1600, 3));
         Planner.Plan plan = Planner.plan(RepoState.empty(), TWO_BANDS, in, CONFIG);
         RepoState s = plan.state();
         assertEquals(List.of(new Band(1500, 1549, List.of(0, 1)), new Band(1600, 1649, List.of(2))), s.bands());
-        assertEquals(List.of("a00", "a01", "a02", "a03"), ids(s.files().get(0)));
-        assertEquals(List.of("a04", "a05"), ids(s.files().get(1)));
-        assertEquals(List.of("b00", "b01", "b02"), ids(s.files().get(2)));
+        assertEquals(4, s.files().get(0).lines().size());
+        assertEquals(2, s.files().get(1).lines().size());
+        assertEquals(Set.of("a00", "a01", "a02", "a03", "a04", "a05"), bandIds(s, 1500));
+        assertNotEquals(List.of("a00", "a01", "a02", "a03"), ids(s.files().get(0)), "placed in rank order");
+        assertEquals(Set.of("b00", "b01", "b02"), idSet(s.files().get(2)));
         assertEquals(Set.of(0, 1, 2), plan.changedSlots());
         assertTrue(plan.manifestChanged());
         assertEquals(6, plan.summary().bands().get(0).added());
@@ -127,21 +140,33 @@ class PlannerTest {
     void deletedPuzzleLineDisappearsAndTheReplacementIsAppended() {
         List<Puzzle> in = concat(band("a", 1500, 20), band("b", 1600, 7));
         RepoState first = Planner.plan(RepoState.empty(), TWO_BANDS, in, CONFIG).state();
-        RepoState.Location gone = first.index().get("a05");
-        assertEquals(new RepoState.Location(1, 1, in.get(5).rating()), gone);
+        // The band is full (a00..a11, the best 12); pick a puzzle that isn't on its file's last line.
+        RepoState.Location gone = null;
+        String goneId = null;
+        for (String id : bandIds(first, 1500)) {
+            RepoState.Location loc = first.index().get(id);
+            if (loc.line() < 3) {
+                gone = loc;
+                goneId = id;
+                break;
+            }
+        }
+        assertNotNull(gone);
+        String removed = goneId;
+        List<String> before = ids(first.files().get(gone.slot()));
+        String shifted = before.get(gone.line() + 1);
 
         List<Puzzle> next = new ArrayList<>(in);
-        next.removeIf(p -> p.id().equals("a05"));
+        next.removeIf(p -> p.id().equals(removed));
         Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, CONFIG);
-        SlotFile f = plan.state().files().get(1);
-        // a05's line is gone, later lines shifted up, and the best unpublished candidate tops the file up.
-        List<String> expected = new ArrayList<>(ids(first.files().get(1)));
-        expected.remove("a05");
+        SlotFile f = plan.state().files().get(gone.slot());
+        // The line is gone, later lines shifted up, and the best unpublished candidate tops the file up.
+        List<String> expected = new ArrayList<>(before);
+        expected.remove(removed);
         expected.add("a12");
         assertEquals(expected, ids(f));
-        assertEquals(List.of("a04", "a06", "a07", "a12"), ids(f));
-        assertEquals(new RepoState.Location(1, 1, in.get(6).rating()), plan.state().index().get("a06"));
-        assertEquals(Set.of(1), plan.changedSlots());
+        assertEquals(gone.line(), plan.state().index().get(shifted).line());
+        assertEquals(Set.of(gone.slot()), plan.changedSlots());
         assertFalse(plan.manifestChanged());
         Planner.BandSummary s = plan.summary().bands().getFirst();
         assertEquals(1, s.removedGone());
@@ -151,20 +176,28 @@ class PlannerTest {
 
     @Test
     void removedLinesAreDeletedAndNewPuzzlesGoAtTheEnd() {
-        List<Puzzle> in = band("a", 1500, 7); // files: a00-a03, a04-a06
+        List<Puzzle> in = band("a", 1500, 7); // two files: 4 + 3 lines
         RepoState first = Planner.plan(RepoState.empty(), TWO_BANDS, in, CONFIG).state();
+        String r0 = ids(first.files().get(0)).get(1), r1 = ids(first.files().get(1)).getFirst();
         List<Puzzle> next = new ArrayList<>(in);
-        next.removeIf(p -> p.id().equals("a01") || p.id().equals("a06"));
+        next.removeIf(p -> p.id().equals(r0) || p.id().equals(r1));
         Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, CONFIG);
-        assertEquals(List.of("a00", "a02", "a03"), ids(plan.state().files().get(0)));
-        assertEquals(List.of("a04", "a05"), ids(plan.state().files().get(1)));
+        List<String> f0 = new ArrayList<>(ids(first.files().get(0)));
+        f0.remove(r0);
+        List<String> f1 = new ArrayList<>(ids(first.files().get(1)));
+        f1.remove(r1);
+        assertEquals(f0, ids(plan.state().files().get(0)));
+        assertEquals(f1, ids(plan.state().files().get(1)));
         for (SlotFile f : plan.state().files().values()) assertFalse(f.format().contains("\n\n"));
-        // A new puzzle later tops up the first short file, at its end.
+        // A new puzzle later goes at the end of one of the short files.
         List<Puzzle> later = new ArrayList<>(next);
         later.add(p("new", 1510, 50));
         Planner.Plan plan2 = Planner.plan(plan.state(), TWO_BANDS, later, CONFIG);
-        assertEquals(List.of("a00", "a02", "a03", "new"), ids(plan2.state().files().get(0)));
-        assertEquals(Set.of(0), plan2.changedSlots());
+        int slot = plan2.state().index().get("new").slot();
+        List<String> expected = new ArrayList<>(ids(plan.state().files().get(slot)));
+        expected.add("new");
+        assertEquals(expected, ids(plan2.state().files().get(slot)));
+        assertEquals(Set.of(slot), plan2.changedSlots());
     }
 
     @Test
@@ -175,7 +208,9 @@ class PlannerTest {
         Puzzle a2 = in.get(2);
         next.set(2, new Puzzle(a2.id(), a2.fen(), a2.moves(), a2.rating(), a2.ratingDeviation(), 10, a2.plays(), a2.themes()));
         Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, CONFIG);
-        assertEquals(List.of("a00", "a01", "a03"), ids(plan.state().files().get(0)));
+        List<String> expected = new ArrayList<>(ids(first.files().get(0)));
+        expected.remove("a02");
+        assertEquals(expected, ids(plan.state().files().get(0)));
         assertEquals(1, plan.summary().bands().getFirst().removedBelowFloor());
         assertFalse(plan.state().index().containsKey("a02"));
     }
@@ -193,7 +228,8 @@ class PlannerTest {
         RepoState s = plan.state();
 
         int lowerSlot = first.index().get("a03").slot();
-        int upperSlot = first.index().get("b05").slot();
+        int upperSlot = first.bands().get(1).slots().stream()
+                .filter(slot -> first.files().get(slot).lines().size() < 4).findFirst().orElseThrow();
         List<String> lower = new ArrayList<>(ids(first.files().get(lowerSlot)));
         lower.remove("a03");
         assertEquals(lower, ids(s.files().get(lowerSlot)));
@@ -220,7 +256,7 @@ class PlannerTest {
         next.set(0, new Puzzle("a00", in.get(0).fen(), in.get(0).moves(), 1610, 80, 51, 1000, "endgame"));
         next.add(p("bnew", 1610, 99));
         RepoState s = Planner.plan(first, TWO_BANDS, next, CONFIG).state();
-        assertEquals(List.of("a00", "bnew"), ids(s.files().get(s.bands().get(1).slots().get(1))));
+        assertEquals(Set.of("a00", "bnew"), idSet(s.files().get(s.bands().get(1).slots().get(1))));
     }
 
     @Test
@@ -257,6 +293,101 @@ class PlannerTest {
         }
     }
 
+    /** 100 puzzles per file, at most 20 files per band. */
+    private static final Config BIG = new Config(1000, 500_000_000L, 700_000_000L, 1_000_000L, 50, 100, 20, 1,
+            CONFIG.floor(), CONFIG.relaxedFloors(), 25, 25, 7);
+
+    /** {@code n} puzzles in the band at 1500, popularity 50..99 and plays 200..2000, ratings spread over the band. */
+    private static List<Puzzle> bigBand(String prefix, int n, long seed) {
+        Random rnd = new Random(seed);
+        List<Puzzle> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            out.add(new Puzzle(String.format("%s%05d", prefix, i), "8/8/8/8/8/8/8/K6k w - - 0 1", "a1a2 h1h2",
+                    1500 + rnd.nextInt(50), 80, 50 + rnd.nextInt(50), 200 + rnd.nextInt(1801), "endgame"));
+        }
+        return out;
+    }
+
+    @Test
+    void filesOfABandAreAnEvenMix() {
+        List<Puzzle> in = bigBand("q", 4000, 11); // the best 2000 are chosen, out of 4000
+        Map<String, Puzzle> byId = new TreeMap<>();
+        for (Puzzle p : in) byId.put(p.id(), p);
+        Planner.Plan plan = Planner.plan(RepoState.empty(), TWO_BANDS, in, BIG);
+        RepoState s = plan.state();
+        List<Integer> slots = s.bands().getFirst().slots();
+        assertEquals(20, slots.size());
+
+        double minPop = Double.MAX_VALUE, maxPop = 0, minSd = Double.MAX_VALUE, maxSd = 0;
+        for (int slot : slots) {
+            List<StoredPuzzle> lines = s.files().get(slot).lines();
+            assertEquals(100, lines.size());
+            double pop = lines.stream().mapToInt(l -> byId.get(l.id()).popularity()).average().orElseThrow();
+            double mean = lines.stream().mapToInt(StoredPuzzle::rating).average().orElseThrow();
+            double sd = Math.sqrt(lines.stream().mapToDouble(l -> (l.rating() - mean) * (l.rating() - mean)).average().orElseThrow());
+            minPop = Math.min(minPop, pop);
+            maxPop = Math.max(maxPop, pop);
+            minSd = Math.min(minSd, sd);
+            maxSd = Math.max(maxSd, sd);
+        }
+        // Rank-order filling would give averages from about 99 down to about 75; shuffled, every file is close
+        // to the band's average, and each covers the band's whole rating range.
+        assertTrue(maxPop - minPop < 4, () -> "popularity averages differ too much");
+        assertTrue(minSd > 11 && maxSd < 18, () -> "rating spread differs too much");
+
+        // A rerun is a no-op, and so is a run on a shuffled input.
+        assertTrue(Planner.plan(s, TWO_BANDS, in, BIG).isNoOp());
+        List<Puzzle> shuffled = new ArrayList<>(in);
+        Collections.shuffle(shuffled, new Random(5));
+        assertEquals(s, Planner.plan(RepoState.empty(), TWO_BANDS, shuffled, BIG).state());
+    }
+
+    @Test
+    void newPuzzlesSpreadOverShortFiles() {
+        List<Puzzle> in = bigBand("q", 2000, 12); // exactly fills 20 files
+        RepoState first = Planner.plan(RepoState.empty(), TWO_BANDS, in, BIG).state();
+        // Remove 10 puzzles from each file, then offer 200 new ones.
+        Set<String> removed = new TreeSet<>();
+        for (int slot : first.bands().getFirst().slots()) removed.addAll(ids(first.files().get(slot)).subList(0, 10));
+        List<Puzzle> next = new ArrayList<>(in);
+        next.removeIf(p -> removed.contains(p.id()));
+        next.addAll(bigBand("n", 200, 13));
+        Planner.Plan plan = Planner.plan(first, TWO_BANDS, next, BIG);
+        RepoState s = plan.state();
+        assertEquals(first.bands(), s.bands());
+        assertEquals(200, plan.summary().bands().getFirst().added());
+        int filesWithNew = 0;
+        for (int slot : s.bands().getFirst().slots()) {
+            List<String> lines = ids(s.files().get(slot));
+            assertEquals(100, lines.size());
+            // Kept lines stay in order at the top; new ones are appended.
+            List<String> kept = new ArrayList<>(ids(first.files().get(slot)));
+            kept.removeAll(removed);
+            assertEquals(kept, lines.subList(0, 90));
+            if (lines.stream().anyMatch(id -> id.startsWith("n"))) filesWithNew++;
+        }
+        assertEquals(20, filesWithNew);
+        assertTrue(Planner.plan(s, TWO_BANDS, next, BIG).isNoOp());
+    }
+
+    @Test
+    void newPuzzlesSpreadOverFilesWithRoom() {
+        List<Puzzle> in = bigBand("q", 2000, 12);
+        RepoState first = Planner.plan(RepoState.empty(), TWO_BANDS, in, BIG).state();
+        // Remove 5 puzzles from each file; only 20 new ones come in, so they land at random among the 100 open lines.
+        Set<String> removed = new TreeSet<>();
+        for (int slot : first.bands().getFirst().slots()) removed.addAll(ids(first.files().get(slot)).subList(0, 5));
+        List<Puzzle> next = new ArrayList<>(in);
+        next.removeIf(p -> removed.contains(p.id()));
+        next.addAll(bigBand("n", 20, 14));
+        RepoState s = Planner.plan(first, TWO_BANDS, next, BIG).state();
+        Set<Integer> slotsWithNew = new TreeSet<>();
+        for (Map.Entry<String, RepoState.Location> e : s.index().entrySet()) {
+            if (e.getKey().startsWith("n")) slotsWithNew.add(e.getValue().slot());
+        }
+        assertTrue(slotsWithNew.size() >= 8, () -> "new puzzles piled into " + slotsWithNew);
+    }
+
     @Test
     void thinBandUsesRelaxedFloor() {
         // Only 2 puzzles pass the normal floor (RD ≤ 100); with RD ≤ 120 there are 5 ≥ the minimum of 4.
@@ -286,7 +417,8 @@ class PlannerTest {
         assertEquals(List.of(5, 3, 4), plan.state().bands().getFirst().slots());
         assertEquals(List.of("theme mateIn2 slots 0 1"), plan.state().manifest().otherLines());
         assertEquals(Set.of(2), plan.state().orphanSlots());
-        assertEquals(List.of("a00", "a01", "a02", "a03"), ids(plan.state().files().get(5)));
+        assertEquals(4, plan.state().files().get(5).lines().size());
+        assertEquals("a00", ids(plan.state().files().get(5)).getFirst()); // the published line stays first
         assertTrue(plan.manifestChanged());
     }
 

@@ -27,9 +27,10 @@ import java.util.TreeSet;
  *   <li>Every other published puzzle stays on its line. Its stored rating is rewritten only if it changed by
  *       at least {@link Config#ratingRewriteMargin()}; FEN, moves and themes are rewritten if they changed.</li>
  *   <li>Then each band is filled up to its budget ({@link Config#maxPuzzlesPerBand()}) with its best-ranked
- *       unpublished candidates passing the band's floor: first files shorter than {@link Config#fileTarget()}
- *       are topped up (new lines go at the end), and only then new slots are allocated (the lowest free
- *       slot numbers, appended to the band's slot list).</li>
+ *       unpublished candidates passing the band's floor. The chosen puzzles are placed in a seeded-random order
+ *       (so every file is an even mix of the band's quality range and ratings): first into the open lines of
+ *       files shorter than {@link Config#fileTarget()}, spread at random over those files (new lines go at
+ *       the end), and only then into new slots (the lowest free slot numbers, appended to the band's slot list).</li>
  * </ul>
  * Each band's floor is the strictest level of {@link Quality#levels(Config)} that leaves at least
  * {@link Config#minPuzzlesPerBand()} candidates rated inside the band (§4.1 step 3). It governs both staying
@@ -313,33 +314,38 @@ public final class Planner {
             int count = 0;
             for (List<StoredPuzzle> f : files) count += f.size();
 
-            // Top up short files.
-            for (List<StoredPuzzle> f : files) {
-                while (f.size() < target && count < budget) {
-                    Candidate c = cands.next();
-                    if (c == null) break;
-                    f.add(c.stored());
-                    if (c.drifted()) b.movedIn++;
-                    else b.added++;
-                    count++;
-                }
+            // Choose the best candidates up to the budget (§4.1), then place them in seeded-random order:
+            // first into the open lines of files below the target (spread over those files), then new slots.
+            List<Candidate> chosen = new ArrayList<>();
+            while (count + chosen.size() < budget) {
+                Candidate c = cands.next();
+                if (c == null) break;
+                chosen.add(c);
             }
-            // New slots.
-            while (count < budget && cands.hasNext()) {
+            for (Candidate c : chosen) {
+                if (c.drifted()) b.movedIn++;
+                else b.added++;
+            }
+            count += chosen.size();
+            Shuffler rng = new Shuffler(placementSeed(b, chosen));
+            rng.shuffle(chosen);
+            List<List<StoredPuzzle>> openLines = new ArrayList<>();
+            for (List<StoredPuzzle> f : files) {
+                for (int k = f.size(); k < target; k++) openLines.add(f);
+            }
+            rng.shuffle(openLines);
+            int next = 0;
+            for (; next < chosen.size() && next < openLines.size(); next++) {
+                openLines.get(next).add(chosen.get(next).stored());
+            }
+            while (next < chosen.size()) {
                 int slot = allocator.next();
                 if (state.orphanSlots().contains(slot)) reusedOrphans.add(slot);
                 slots.add(slot);
                 b.newSlots++;
                 List<StoredPuzzle> f = new ArrayList<>();
                 files.add(f);
-                while (f.size() < target && count < budget) {
-                    Candidate c = cands.next();
-                    if (c == null) break;
-                    f.add(c.stored());
-                    if (c.drifted()) b.movedIn++;
-                    else b.added++;
-                    count++;
-                }
+                while (f.size() < target && next < chosen.size()) f.add(chosen.get(next++).stored());
             }
 
             for (int k = 0; k < files.size(); k++) {
@@ -368,6 +374,52 @@ public final class Planner {
     }
 
     private record Candidate(StoredPuzzle stored, boolean drifted) {
+    }
+
+    /**
+     * The seed for placing a band's chosen puzzles: the ranking seed, the band's range and the chosen ids
+     * (in rank order), so the placement is deterministic for the same input but differs between bands and updates.
+     */
+    private long placementSeed(BandAcc b, List<Candidate> chosen) {
+        long h = Shuffler.mix(config.rankingSeed() ^ key(b.lo, b.hi));
+        for (Candidate c : chosen) h = Shuffler.mix(h ^ Quality.idHash(c.stored().id(), config.rankingSeed()));
+        return h;
+    }
+
+    /**
+     * A seeded Fisher–Yates shuffle over a SplitMix64 stream. Written out (rather than {@link Collections#shuffle})
+     * so the placement never depends on the JDK's implementation.
+     */
+    static final class Shuffler {
+        private long state;
+
+        Shuffler(long seed) {
+            this.state = seed;
+        }
+
+        static long mix(long z) {
+            z += 0x9e3779b97f4a7c15L;
+            z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+            z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+            return z ^ (z >>> 31);
+        }
+
+        long nextLong() {
+            state += 0x9e3779b97f4a7c15L;
+            long z = state;
+            z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+            z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+            return z ^ (z >>> 31);
+        }
+
+        /** In {@code [0, bound)}: the high 32 random bits scaled to the bound (the bias is negligible here). */
+        int nextInt(int bound) {
+            return (int) (((nextLong() >>> 32) * bound) >>> 32);
+        }
+
+        <T> void shuffle(List<T> list) {
+            for (int i = list.size() - 1; i > 0; i--) Collections.swap(list, i, nextInt(i + 1));
+        }
     }
 
     /** Drifted-in puzzles first, then new ones, skipping ids already placed. */
