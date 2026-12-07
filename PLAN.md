@@ -27,7 +27,7 @@ This project (Java 25 / Maven) reads the Lichess puzzle DB, writes the static fi
   `PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate`
 - **Note:** `FEN` is the position *before* the opponent's move. `Moves[0]` is the opponent's
   setup move. The player solves from `Moves[1]` onward, and moves are in UCI.
-- Rating range: 339 to about 3300. Dense from 800 to 2400. Sparse below 500 and above 2800
+- Rating range: 399 to about 3300 (every puzzle below 400 is rated exactly 399; 6,115 of them). Dense from 800 to 2400. Sparse below 500 and above 2800
   (2900+: about 8.8k total, 3100+: 269).
 - Quality fields behave very differently by rating. See §4.1 for the measured floor and ranking approach.
 
@@ -97,7 +97,7 @@ theme mateIn2 slots 1000 1009      ← future, ignored by prefabs that don't kno
 The prefab fetches one file (about 200 puzzles), the player plays a **random 10** from it, and then it
 fetches the next file (prefetched during play, so the 5 s rate limit never shows).
 
-- **File size:** about 200 puzzles ≈ 18 KB. The size is "on average", so files in a band may differ a little.
+- **File size:** about 200 puzzles ≈ 25 KB (measured: lines average about 125 bytes). The size is "on average", so files in a band may differ a little.
   The prefab must not assume an exact count. It counts lines.
 - **Cross-session variety:** two sessions in the same band land on the same file with probability
   1 / files-in-band. Even then, two random 10-of-200 draws overlap by only about 0.5 puzzles on average.
@@ -112,6 +112,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
     (b) use wider bands at the edges. The manifest's `rating lo hi` already allows any width.
   - Total ≈ **8.8k files ≈ 160 MB** if every filtered puzzle is used. Capping dense bands (e.g. 250
     files) brings it to about 7k files / 125 MB. Both are under the 1 GB Pages limit.
+  - **Actual first build** (§4.1 floor, 150-file cap, step 13): 52 bands, **6,505 files, 168 MB**,
+    1,299,556 puzzles. Bands 550–2399 hit the cap; the edges have 24–136 files.
 - **Prefab-side variety (no repo cost):** remember the last ~20 file indices in PlayerData and skip
   them when picking. Since the player's rating moves after each puzzle, the next file often comes
   from a different band anyway.
@@ -149,7 +151,7 @@ everywhere, and `NbPlays ≥ 1000` is strict at the low end. So instead of tunin
    This leaves about 17k–280k puzzles in every 100-pt band from 500 to 2700, and about 430 at 2800+.
 2. **Rank** what passes the floor, within each band, by a quality score (e.g. popularity, then
    plays, then lower RD, then a seeded hash of the id as tie-break). New puzzles are taken best-first,
-   up to the band's budget (about 250 files × 200).
+   up to the band's budget (150 files × 200, see step 13).
 3. **Thin bands** (top edge): if a band can't reach its minimum file count, relax the floor
    one step at a time (e.g. RD ≤ 120, plays ≥ 100) for that band only, and/or widen the band.
 4. All numbers live in one config (`Config.defaults()`). They're tunable, but the defaults should just work.
@@ -246,7 +248,7 @@ Options:
 - **Updates:** monthly, incremental, with minimal diffs, as a new commit on top (§4.2). No force-push.
 - **Quality:** a hard floor plus per-band ranking (§4.1). The floor governs staying, and the rank governs entry.
 - **Slots:** 40000 (`d/00000.txt … d/39999.txt`). No overflow repo. Stay within GitHub's size limits.
-- **Bands:** 50 pts wide, wider at the edges, with about 250 files max and about 20 min per band.
+- **Bands:** 50 pts wide, wider at the edges, with 150 files max (raised later if wanted; lowering doesn't shrink a band) and about 20 min per band.
 - **Margins:** 25 pts for band drift, and 25 pts for rewriting a stored rating.
 - **Retired slots:** deleted right away. The prefab doesn't keep the manifest between sessions, and it treats a
   missing file by playing from an already-loaded file while it refreshes the manifest in the background.
@@ -499,9 +501,23 @@ its tests passing. The sections referenced hold the details.
         unforced, remote choice).
       - Checked on the real CSV in a scratch git repo (not `repository/`, `--offline --no-push`): about 23 s, one
         commit of 9,846 files after the separate `.gitignore` commit; the rerun prints `nothing to commit`.
-- [ ] **13. First full build (local only).** Run with `--no-push` on the real CSV. Review the band layout,
+- [x] **13. First full build (local only).** Run with `--no-push` on the real CSV. Review the band layout,
       files per band, total size (expect about 7k files / 125 MB), and a few sample files by hand. Then rerun
       and confirm nothing changes.
+      - Done in `5260f5f`: `Config.defaults()` now caps bands at **150 files** (was 250). With 250 the real build was
+        9,842 files / 254 MB: the §4.1 floor is looser than §3's estimate filter, and files are about 25 KB, not
+        18 KB. 150 gives 6,505 files / 168 MB (100 would be about 4.6k / 119 MB). A band's budget can be raised
+        later without moving anything, but lowering it never trims a band, so it starts smaller.
+      - Built in `repository/` (`--offline --no-push`, about 19 s): the tool made one local commit `666f53c`
+        (`Update puzzles from Lichess DB 2026-12`, 6,510 files incl. the untracked `.gitignore`, which already had all
+        three lines, so there was no separate `.gitignore` commit). Not pushed; step 14 pushes it.
+      - Layout: 52 bands, 350–3199, slots 0–6504; 50 wide except `2900–3199`. Floor L1 (RD ≤ 120) in `350–399` and
+        2800+, L0 elsewhere. Bands 550–2399 have 150 files (36 bands); the 15 edge bands have 24–136.
+        Validated: 168.4 MB published, packed git 68.5 MB, files 2–31 KB (the last file of a band is short).
+      - Checked by hand: `m.txt`, `index.html`, `README.md`; sample files `d/00000`, `d/03200`, `d/06504` match the
+        CSV rows; every line's rating is inside its band, no duplicate ids, no holes. Within a band, files are filled
+        best-ranked first, so `d/00000` holds the band's most popular puzzles. All of `350–399` is rated 399.
+      - Rerun: `kept 1299556`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `666f53c`.
 - [ ] **14. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
