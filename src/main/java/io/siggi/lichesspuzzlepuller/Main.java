@@ -99,7 +99,35 @@ public class Main {
                 : Validator.validateRepo(git, config);
         for (String w : valid.warnings()) System.out.println("Warning: " + w);
         System.out.println("Validated" + (options.dryRun() ? " (planned)" : "") + ": " + valid.describe());
-        // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
+        // §4.2 step 8: one normal commit on top, then push (unless --no-push). Never force-push.
+        String message = Publisher.commitMessage(source.lastModified());
+        System.out.println("Summary per band:");
+        for (String line : bandTable(plan.summary())) System.out.println("  " + line);
+        System.out.println("  total: " + plan.summary().totals());
+        if (options.dryRun()) {
+            System.out.println("Commit: dry run, would commit \"" + message + "\"" + (options.noPush() ? "" : " and push"));
+            return;
+        }
+        Publisher.Result published = Publisher.publish(git, message, config.maxStagedFileSize(), options.noPush());
+        System.out.println("Commit: " + published.describe());
+    }
+
+    /** One line per band, with the header first. Zero counts are shown as {@code .} so changes stand out. */
+    static List<String> bandTable(Planner.Summary summary) {
+        String format = "%-9s %-5s %-3s %8s %8s %8s %8s %8s %8s %8s %6s %8s %6s %6s";
+        List<String> lines = new java.util.ArrayList<>();
+        lines.add(String.format(format, "band", "floor", "", "kept", "rating", "content", "removed",
+                "movedIn", "movedOut", "added", "slots+", "puzzles", "files", "holes"));
+        for (Planner.BandSummary b : summary.bands()) {
+            lines.add(String.format(format, b.lo() + "-" + b.hi(), "L" + b.floorLevel(), b.isNew() ? "new" : "",
+                    n(b.kept()), n(b.ratingUpdated()), n(b.contentUpdated()), n(b.removed()), n(b.movedIn()),
+                    n(b.movedOut()), n(b.added()), n(b.newSlots()), n(b.puzzles()), n(b.files()), n(b.holes())));
+        }
+        return lines;
+    }
+
+    private static String n(int v) {
+        return v == 0 ? "." : Integer.toString(v);
     }
 
     /** E.g. {@code 300-649, 650-699, …, 2800-3349}: the edges and the widened bands. */
