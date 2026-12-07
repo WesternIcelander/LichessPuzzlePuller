@@ -379,8 +379,28 @@ its tests passing. The sections referenced hold the details.
         for both staying and entry. Band layout (step 8) can use `reachedMinimum = false` to widen edge bands.
         `Quality.chooseFloor(config, candidates)` is the non-streaming convenience.
       - Not wired into `Main` yet; steps 8–9 are its users.
-- [ ] **8. Band layout.** On the first build, compute bands: 50 pts wide, with edge bands widened until
+- [x] **8. Band layout.** On the first build, compute bands: 50 pts wide, with edge bands widened until
       each meets the minimum. Once published, bands are read from `m.txt` and never redrawn (§4.2 step 2).
+      - Done in `6544242`: `BandLayout.Histogram` counts, per 50-pt cell aligned to multiples of the width
+        (`1500..1549`), how many puzzles pass each floor level (one streaming pass). `BandLayout.compute`
+        gives contiguous `Range(lo, hi)`s from the lowest to the highest cell with a candidate. A band
+        "meets the minimum" if any floor level leaves ≥ `minPuzzlesPerBand()` (4000), the same test as the
+        per-band relaxation in step 7. Puzzles failing even the loosest floor don't count.
+      - Algorithm: the fullest cell is the peak. Below it, cells are grouped greedily upward from the bottom
+        edge, a group closing as soon as it meets the minimum; above it, downward from the top edge. So each
+        edge band is only as wide as needed, and the dense middle stays 50 wide. A leftover group next to
+        the peak that never met the minimum joins the peak's band. If the whole range can't meet it, it's one
+        band; no candidates give no bands. `BandLayout.forState` returns the published bands from `m.txt`
+        unchanged when there are any (frozen), otherwise computes them.
+      - Ranges carry no slots yet (`Band` requires at least one); the planner (step 9) assigns them.
+      - Wired into `Main`: on a first build it streams the CSV once into the histogram and prints the layout;
+        with published bands it only prints them. Step 9 should fold its own CSV pass into this one.
+      - Checked on the real CSV (about 3 s): **52 bands, 350–3199**. Only the top edge needed widening
+        (`2900–3199`); `350–399` already meets the minimum with the relaxed floors. Nothing below 350
+        or above 3199 passes even the loosest floor today.
+      - Follow-up for step 9: the outer bands end at the data's edges, so a future puzzle rated outside
+        350–3199 has no band. The planner can append a new band for it (§4.2 step 2 allows new bands), or
+        skip it. The prefab should clamp a player's rating to the nearest band.
 - [ ] **9. Incremental planner (§4.2 steps 3–4).** A pure function `(currentState, newPuzzles,
       config) → newState + change summary`. It keeps puzzles in place, removes gone or below-floor ones, moves
       only on band drift beyond the margin, rewrites stored ratings only past the margin, fills holes in
