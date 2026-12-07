@@ -2,6 +2,7 @@ package io.siggi.lichesspuzzlepuller;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
 
 public class Main {
     public static void main(String[] args) {
@@ -61,6 +62,31 @@ public class Main {
         Decompressor.Result csv = Decompressor.ensure(options.repositoryDir(), source.file());
         System.out.println("CSV: " + csv.file().getFileName() + ", " + csv.size() + " bytes"
                 + (csv.decompressed() ? " (decompressed)" : " (up to date)"));
+        // §9 step 8: bands are computed on the first build, and read from m.txt (frozen) after that.
+        List<BandLayout.Range> bands;
+        if (state.bands().isEmpty()) {
+            BandLayout.Histogram histogram = new BandLayout.Histogram(config);
+            PuzzleCsvReader.Counts counts = PuzzleCsvReader.forEach(csv.file(), histogram::add);
+            System.out.println("Read " + counts.puzzles() + " puzzles (" + counts.skipped() + " skipped)");
+            for (String s : counts.skipSamples()) System.out.println("  skipped " + s);
+            bands = BandLayout.forState(state, config, histogram);
+            System.out.println("Band layout (new): " + bands.size() + " bands, " + describe(bands, config.bandWidth()));
+        } else {
+            bands = BandLayout.forState(state, config, null);
+            System.out.println("Band layout (published, frozen): " + bands.size() + " bands, " + describe(bands, config.bandWidth()));
+        }
         // Remaining pipeline steps (PLAN.md §9) are added here as they are implemented.
+    }
+
+    /** E.g. {@code 300-649, 650-699, …, 2800-3349}: the edges and the widened bands. */
+    private static String describe(List<BandLayout.Range> bands, int width) {
+        if (bands.isEmpty()) return "none";
+        StringBuilder sb = new StringBuilder();
+        BandLayout.Range first = bands.getFirst(), last = bands.getLast();
+        sb.append("ratings ").append(first.lo()).append('-').append(last.hi());
+        List<String> wide = bands.stream().filter(b -> b.hi() - b.lo() + 1 != width)
+                .map(b -> b.lo() + "-" + b.hi()).toList();
+        if (!wide.isEmpty()) sb.append(", not ").append(width).append(" wide: ").append(String.join(" ", wide));
+        return sb.toString();
     }
 }
