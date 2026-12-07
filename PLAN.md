@@ -364,8 +364,21 @@ its tests passing. The sections referenced hold the details.
         manifest lines and a missing final newline are tolerated. Only band slots are parsed (other keys'
         slots may be another format). `d/NNNNN.txt` files the manifest doesn't list are reported as
         `orphanSlots` for the writer to delete.
-- [ ] **7. Quality (§4.1).** The floor check, a ranking comparator (popularity → plays → lower RD → seeded
+- [x] **7. Quality (§4.1).** The floor check, a ranking comparator (popularity → plays → lower RD → seeded
       id hash), and per-band floor relaxation when a band can't reach its minimum file count.
+      - Done in `ed905fb`: `Quality.passes(puzzle, floor)` (all bounds inclusive), `Quality.levels(config)`
+        (normal floor, then `relaxedFloors` in order), and `Quality.ranking(seed)`: best first by higher
+        popularity, more plays, lower RD, then the seeded id hash (unsigned), then the id itself so the order
+        is total and independent of input order.
+      - Id hash: FNV-1a 64 over the id's UTF-8 bytes, started from a SplitMix64 mix of the seed, then a
+        SplitMix64 finalizer. It doesn't use `String.hashCode()`. A test pins one value, because changing the
+        hash would reshuffle which new puzzles get in.
+      - Relaxation: `Quality.FloorCounter` counts a band's candidates per level in one streaming pass;
+        `choose(minPuzzles)` returns the strictest level with ≥ `minPuzzlesPerBand()` (4000) passing, or
+        the loosest level with `reachedMinimum = false`. The planner (step 9) uses the band's chosen floor
+        for both staying and entry. Band layout (step 8) can use `reachedMinimum = false` to widen edge bands.
+        `Quality.chooseFloor(config, candidates)` is the non-streaming convenience.
+      - Not wired into `Main` yet; steps 8–9 are its users.
 - [ ] **8. Band layout.** On the first build, compute bands: 50 pts wide, with edge bands widened until
       each meets the minimum. Once published, bands are read from `m.txt` and never redrawn (§4.2 step 2).
 - [ ] **9. Incremental planner (§4.2 steps 3–4).** A pure function `(currentState, newPuzzles,
