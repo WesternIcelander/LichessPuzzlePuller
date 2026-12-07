@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -43,12 +42,7 @@ class DailyHistoryTest {
     }
 
     static DailyPuzzle line(String date, String id, int rating, String themes) {
-        return line(date, "12:00:00", id, rating, themes);
-    }
-
-    static DailyPuzzle line(String date, String time, String id, int rating, String themes) {
-        return new DailyPuzzle(LocalDate.parse(date), LocalTime.parse(time),
-                new StoredPuzzle(id, FEN, "a1a2 h1h2", rating, themes));
+        return new DailyPuzzle(LocalDate.parse(date), new StoredPuzzle(id, FEN, "a1a2 h1h2", rating, themes));
     }
 
     static RepoState stateWith(DailyPuzzle... lines) {
@@ -63,14 +57,6 @@ class DailyHistoryTest {
         List<String> out = new ArrayList<>();
         for (DailyFile f : r.daily().values()) {
             for (DailyPuzzle d : f.lines()) out.add(d.date() + " " + d.id());
-        }
-        return out;
-    }
-
-    static List<String> timedLines(DailyHistory.Result r) {
-        List<String> out = new ArrayList<>();
-        for (DailyFile f : r.daily().values()) {
-            for (DailyPuzzle d : f.lines()) out.add(d.date() + " " + d.timeText() + " " + d.id());
         }
         return out;
     }
@@ -127,12 +113,9 @@ class DailyHistoryTest {
                 "2021-01-03 dly09"), lines(r));
         assertEquals(List.of(2020, 2021), List.copyOf(r.daily().keySet()));
         assertTrue(r.changed());
-        assertEquals(new DailyHistory.Summary(0, 0, 0, 0, 0, 9, 0), r.summary());
+        assertEquals(new DailyHistory.Summary(0, 0, 0, 0, 9, 0), r.summary());
         DailyPuzzle first = r.daily().get(2020).lines().getFirst();
-        assertEquals("2020-12-17;05:10:00;dly01;" + FEN + ";a1a2 h1h2;1500;endgame short", first.toLine());
-        // The exact time from DailyDate, truncated to the second.
-        assertEquals("2020-12-20 23:59:59 dly04", timedLines(r).get(3));
-        assertEquals("2020-12-20 00:00:00 dly03", timedLines(r).get(2));
+        assertEquals("2020-12-17;dly01;" + FEN + ";a1a2 h1h2;1500;endgame short", first.toLine());
         assertEquals(new Manifest.DailyRange(2020, 2021), RepoState.empty().withDaily(r.daily()).dailyRange());
     }
 
@@ -144,7 +127,7 @@ class DailyHistoryTest {
         DailyHistory.Result again = DailyHistory.plan(state, SOURCE_DATE, source, CONFIG);
         assertFalse(again.changed());
         assertEquals(first.daily(), again.daily());
-        assertEquals(new DailyHistory.Summary(9, 0, 0, 0, 0, 0, 0), again.summary());
+        assertEquals(new DailyHistory.Summary(9, 0, 0, 0, 0, 0), again.summary());
         // Input order doesn't matter.
         List<Puzzle> reversed = new ArrayList<>(source);
         Collections.reverse(reversed);
@@ -178,8 +161,24 @@ class DailyHistoryTest {
                 source("free1", 1500, "x", "2020-12-19T08:00:00Z")); // free day: added
         DailyHistory.Result r = DailyHistory.plan(state, SOURCE_DATE, source, CONFIG);
         assertEquals(List.of("2020-12-18 mine2", "2020-12-19 free1", "2020-12-20 mine1"), lines(r));
-        assertEquals(new DailyHistory.Summary(2, 0, 0, 0, 0, 1, 1), r.summary());
+        assertEquals(new DailyHistory.Summary(2, 0, 0, 0, 1, 1), r.summary());
         assertTrue(r.changed());
+    }
+
+    @Test
+    void sameDayLinesKeepTheirOrder() {
+        // Published: "late" before "early" on one day (e.g. recorded by daily mode in that order). The CSV's
+        // timestamps disagree, but recorded lines never move.
+        RepoState state = stateWith(line("2026-12-04", "late1", 1500, "x"), line("2026-12-04", "early", 1500, "x"));
+        List<Puzzle> source = List.of(source("early", 1500, "x", "2026-12-04T01:00:00Z"),
+                source("late1", 1500, "x", "2026-12-04T23:00:00Z"),
+                source("new02", 1500, "x", "2026-12-05T20:00:00Z"),  // a free day with two: DailyDate order
+                source("new01", 1500, "x", "2026-12-05T03:00:00Z"));
+        DailyHistory.Result r = DailyHistory.plan(state, LocalDate.of(2027, 1, 1), source, CONFIG);
+        assertEquals(List.of("2026-12-04 late1", "2026-12-04 early", "2026-12-05 new01", "2026-12-05 new02"), lines(r));
+        DailyHistory.Result again = DailyHistory.plan(RepoState.empty().withDaily(r.daily()), LocalDate.of(2027, 1, 1),
+                source, CONFIG);
+        assertFalse(again.changed());
     }
 
     @Test
@@ -196,7 +195,7 @@ class DailyHistoryTest {
         assertEquals(1500, l.get(0).puzzle().rating());
         assertEquals(1500 - margin, l.get(1).puzzle().rating());
         assertEquals("x y", l.get(2).puzzle().themes());
-        assertEquals(new DailyHistory.Summary(3, 1, 1, 0, 0, 0, 0), r.summary());
+        assertEquals(new DailyHistory.Summary(3, 1, 1, 0, 0, 0), r.summary());
         assertTrue(r.changed());
 
         // Under the margin only: nothing changes.
@@ -214,7 +213,7 @@ class DailyHistoryTest {
         // 2025 is emptied, so its file goes away.
         assertEquals(List.of("2026-12-01 today", "2026-12-05 later"), lines(r));
         assertEquals(List.of(2026), List.copyOf(r.daily().keySet()));
-        assertEquals(new DailyHistory.Summary(2, 0, 0, 0, 2, 0, 0), r.summary());
+        assertEquals(new DailyHistory.Summary(2, 0, 0, 2, 0, 0), r.summary());
         assertTrue(r.changed());
     }
 
@@ -228,33 +227,6 @@ class DailyHistoryTest {
         DailyHistory.Result r = DailyHistory.plan(state, LocalDate.of(2027, 1, 2), source, CONFIG);
         assertEquals(List.of("2026-12-01 aaaaa", "2026-12-03 bbbbb", "2026-12-07 ccccc", "2027-01-01 ddddd"), lines(r));
         assertEquals(new Manifest.DailyRange(2026, 2027), RepoState.empty().withDaily(r.daily()).dailyRange());
-    }
-
-    @Test
-    void recordedTimeIsCorrectedOnlyOnTheSameDate() {
-        // Daily mode recorded these at the first hourly check that saw them.
-        RepoState state = stateWith(
-                line("2026-12-02", "17:17:00", "early", 1500, "x"),  // exact 16:49:59 the same day: corrected
-                line("2026-12-03", "00:17:00", "night", 1500, "x"),  // exact 12-02 23:50: dates differ, kept
-                line("2026-12-04", "09:17:00", "aaaaa", 1500, "x"),  // two on one day: re-sorted by exact time
-                line("2026-12-04", "10:17:00", "bbbbb", 1500, "x"),
-                line("2026-12-05", "08:00:00", "exact", 1500, "x")); // already exact: unchanged
-        List<Puzzle> source = List.of(
-                source("early", 1500, "x", "2026-12-02T16:49:59.750Z"),
-                source("night", 1500, "x", "2026-12-02T23:50:00Z"),
-                source("aaaaa", 1500, "x", "2026-12-04T10:00:00Z"),
-                source("bbbbb", 1500, "x", "2026-12-04T09:00:00Z"),
-                source("exact", 1500, "x", "2026-12-05T08:00:00Z"));
-        DailyHistory.Result r = DailyHistory.plan(state, LocalDate.of(2027, 1, 1), source, CONFIG);
-        assertEquals(List.of("2026-12-02 16:49:59 early", "2026-12-03 00:17:00 night", "2026-12-04 09:00:00 bbbbb",
-                "2026-12-04 10:00:00 aaaaa", "2026-12-05 08:00:00 exact"), timedLines(r));
-        assertEquals(new DailyHistory.Summary(5, 0, 0, 3, 0, 0, 0), r.summary());
-        assertTrue(r.changed());
-        // Rerun: no-op.
-        DailyHistory.Result again = DailyHistory.plan(RepoState.empty().withDaily(r.daily()), LocalDate.of(2027, 1, 1),
-                source, CONFIG);
-        assertFalse(again.changed());
-        assertEquals(0, again.summary().timeCorrected());
     }
 
     @Test

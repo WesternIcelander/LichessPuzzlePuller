@@ -85,8 +85,8 @@ class DailyModeTest {
         return new DailyMode(api, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
     }
 
-    static String line(String date, String time, String id) {
-        return date + ";" + time + ";" + id + ";8/8/8/8/8/8/8/K6k w - - 0 1;a1a2 h1h2;1500;endgame";
+    static String line(String date, String id) {
+        return date + ";" + id + ";8/8/8/8/8/8/8/K6k w - - 0 1;a1a2 h1h2;1500;endgame";
     }
 
     /** m.txt, .gitignore and the given daily files, committed. No d/. */
@@ -117,11 +117,11 @@ class DailyModeTest {
 
     @Test
     void newDayAppends() throws Exception {
-        String prev = line("2026-12-06", "17:17:00", "prev1");
+        String prev = line("2026-12-06", "prev1");
         publish(MANIFEST, Map.of(2026, List.of(prev)));
         DailyMode.Result r = mode("2026-12-07T18:17:05.123Z").run(git, CONFIG, false, true);
 
-        String expected = "2026-12-07;18:17:05;V2uuI;" + FEN + ";" + MOVES + ";1926;" + THEMES;
+        String expected = "2026-12-07;V2uuI;" + FEN + ";" + MOVES + ";1926;" + THEMES;
         assertNotNull(r.added());
         assertEquals(expected, r.added().toLine());
         assertFalse(r.fromCsv());
@@ -150,7 +150,7 @@ class DailyModeTest {
 
     @Test
     void sameIdIsANoOp() throws Exception {
-        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "17:17:00", "V2uuI"))));
+        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "V2uuI"))));
         String before = read("daily/2026.txt");
         DailyMode.Result r = mode("2026-12-07T10:17:00Z").run(git, CONFIG, false, true);
         assertNull(r.added());
@@ -164,7 +164,7 @@ class DailyModeTest {
 
     @Test
     void dayThatAlreadyHasALineIsANoOp() throws Exception {
-        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-07", "00:17:00", "other"))));
+        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-07", "other"))));
         DailyMode.Result r = mode("2026-12-07T23:59:59Z").run(git, CONFIG, false, true);
         assertNull(r.added());
         assertTrue(r.reason().contains("already has a line (other)"), r.reason());
@@ -175,12 +175,12 @@ class DailyModeTest {
     @Test
     void yearRolloverMakesANewFileAndUpdatesTheManifestLine() throws Exception {
         String manifest = MANIFEST.replace("daily 2026 2026", "daily 2025 2026");
-        publish(manifest, Map.of(2025, List.of(line("2025-06-01", "10:00:00", "old25")),
-                2026, List.of(line("2026-12-31", "12:17:00", "dec31"))));
+        publish(manifest, Map.of(2025, List.of(line("2025-06-01", "old25")),
+                2026, List.of(line("2026-12-31", "dec31"))));
         String y2026 = read("daily/2026.txt");
         DailyMode.Result r = mode("2027-01-01T00:17:00Z").run(git, CONFIG, false, true);
 
-        assertEquals("#d1\n2027-01-01;00:17:00;V2uuI;" + FEN + ";" + MOVES + ";1926;" + THEMES + "\n",
+        assertEquals("#d1\n2027-01-01;V2uuI;" + FEN + ";" + MOVES + ";1926;" + THEMES + "\n",
                 read("daily/2027.txt"));
         assertEquals(y2026, read("daily/2026.txt"));
         assertEquals(manifest.replace("daily 2025 2026", "daily 2025 2027"), read("m.txt"));
@@ -204,14 +204,14 @@ class DailyModeTest {
 
     @Test
     void localCsvRowWins() throws Exception {
-        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "17:17:00", "prev1"))));
+        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "prev1"))));
         Files.writeString(dir.resolve("lichess_db_puzzle.csv"), PuzzleCsvReaderTest.HEADER
                 + "V2uuH,8/8/8/8/8/8/8/K6k w - - 0 1,a1a2 h1h2,1500,75,90,1000,endgame,u,,\n"
                 + "V2uuI," + FEN + "," + MOVES + ",1989,79,94,14488," + THEMES
                 + ",https://lichess.org/game/EKVq4zZb/black#38,,\n");
         DailyMode.Result r = mode("2026-12-07T18:17:00Z").run(git, CONFIG, false, true);
         assertTrue(r.fromCsv());
-        assertEquals("2026-12-07;18:17:00;V2uuI;" + FEN + ";" + MOVES + ";1989;" + THEMES, r.added().toLine());
+        assertEquals("2026-12-07;V2uuI;" + FEN + ";" + MOVES + ";1989;" + THEMES, r.added().toLine());
         assertEquals(List.of("daily/2026.txt"), lastCommitFiles()); // the CSV is ignored, never committed
     }
 
@@ -230,7 +230,7 @@ class DailyModeTest {
 
     @Test
     void replayMismatchAborts() throws Exception {
-        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "17:17:00", "prev1"))));
+        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "prev1"))));
         body.set(fixture().replace("\"fen\":\"r3Rr1k/", "\"fen\":\"r3R1rk/"));
         IOException e = assertThrows(IOException.class, () -> mode("2026-12-07T18:17:00Z").run(git, CONFIG, false, true));
         assertTrue(e.getMessage().contains("doesn't match the API's fen"), e.getMessage());
@@ -240,7 +240,7 @@ class DailyModeTest {
 
     @Test
     void httpErrorAborts() throws Exception {
-        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "17:17:00", "prev1"))));
+        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "prev1"))));
         status.set(503);
         IOException e = assertThrows(IOException.class, () -> mode("2026-12-07T18:17:00Z").run(git, CONFIG, false, true));
         assertTrue(e.getMessage().contains("HTTP 503"), e.getMessage());
@@ -254,7 +254,7 @@ class DailyModeTest {
     @Test
     void brokenDailyStateAbortsBeforeTheRequest() throws Exception {
         publish(MANIFEST.replace("daily 2026 2026", "daily 2020 2026"),
-                Map.of(2026, List.of(line("2026-12-06", "17:17:00", "prev1"))));
+                Map.of(2026, List.of(line("2026-12-06", "prev1"))));
         IOException e = assertThrows(IOException.class, () -> mode("2026-12-07T18:17:00Z").run(git, CONFIG, false, true));
         assertTrue(e.getMessage().contains("daily 2020 2026"), e.getMessage());
         assertEquals(0, requests.get());

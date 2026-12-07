@@ -12,10 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +32,7 @@ import java.util.TreeMap;
  *   <li>{@code today} is the UTC date of the (injectable) clock. If today already has a line, nothing happens.</li>
  *   <li>Otherwise one {@code GET /api/puzzle/daily}. If its puzzle id is already recorded on any day (Lichess hasn't
  *       rotated yet), nothing happens.</li>
- *   <li>Otherwise the line {@code today;HH:MM:SS;id;fen;moves;rating;themes} (the clock's UTC time) is appended to
+ *   <li>Otherwise the line {@code today;id;fen;moves;rating;themes} is appended to
  *       {@code daily/YYYY.txt}. Its FEN and moves come from a local CSV row if a CSV exists and has the id, otherwise
  *       from replaying the game's PGN ({@link PgnReplay#puzzleStart}, which self-checks against the API's {@code fen}).
  *       Rating and themes (sorted, like the CSV's) come from the API in that case.</li>
@@ -88,7 +87,7 @@ public final class DailyMode {
 
         public String describe() {
             return added == null ? "nothing to add: " + reason
-                    : "added " + added.date() + " " + added.timeText() + " " + added.id()
+                    : "added " + added.date() + " " + added.id()
                     + (fromCsv ? " (from the local CSV)" : " (from the API)") + ", " + String.join(", ", written);
         }
     }
@@ -108,8 +107,7 @@ public final class DailyMode {
         String manifestText = Files.readString(manifestFile, StandardCharsets.UTF_8);
         SortedMap<Integer, DailyFile> daily = RepoStateReader.readDaily(repoDir);
 
-        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-        LocalDate today = Puzzle.utcDay(now);
+        LocalDate today = Puzzle.utcDay(clock.instant());
         String reason = null;
         for (DailyFile f : daily.values()) {
             for (DailyPuzzle d : f.lines()) {
@@ -136,12 +134,12 @@ public final class DailyMode {
         } catch (IllegalArgumentException e) {
             throw new IOException("daily puzzle " + apiPuzzle.id() + ": " + e.getMessage(), e);
         }
-        DailyPuzzle line = DailyPuzzle.at(now, puzzle);
+        DailyPuzzle line = new DailyPuzzle(today, puzzle);
 
         int year = today.getYear();
         List<DailyPuzzle> lines = new ArrayList<>(daily.containsKey(year) ? daily.get(year).lines() : List.of());
         lines.add(line);
-        lines.sort(DailyPuzzle.ORDER); // stable; the new line is the latest in practice, so it's appended
+        lines.sort(Comparator.comparing(DailyPuzzle::date)); // stable; today is the latest day, so it's appended
         SortedMap<Integer, DailyFile> newDaily = new TreeMap<>(daily);
         newDaily.put(year, new DailyFile(year, lines));
         Manifest.DailyRange range = RepoState.empty().withDaily(newDaily).dailyRange();

@@ -232,7 +232,7 @@ public final class Writer {
                 <li><code>d/NNNNN.txt</code>: the data files, one puzzle per line
                 (<code>id;fen;moves;rating;themes</code>).</li>
                 <li><code>daily/YYYY.txt</code>: the Lichess daily puzzles of one year, one per line
-                (<code>YYYY-MM-DD;HH:MM:SS;id;fen;moves;rating;themes</code>).</li>
+                (<code>YYYY-MM-DD;id;fen;moves;rating;themes</code>).</li>
                 <li><a href="README.md">README.md</a>: the file formats in detail.</li>
                 </ul>
                 <h2>Credits</h2>
@@ -271,10 +271,10 @@ public final class Writer {
                   - There are no blank lines. The number of puzzles per file varies, so count the lines.
                 - Slots the manifest doesn't list don't exist.
                 - `daily/YYYY.txt`: the Lichess daily puzzles of UTC year `YYYY`. The first line is the format, `#d1`.
-                  Each other line is `YYYY-MM-DD;HH:MM:SS;id;fen;moves;rating;themes`: the UTC date and time the puzzle
-                  became the daily, then the same fields as in `d/`. The time may be up to about an hour late for recent days.
-                  Lines are sorted by date, then time, with no blank lines. A day can have no line (show the nearest earlier
-                  day's) or more than one (show the last). Years outside the manifest's `daily` range don't exist.
+                  Each other line is `YYYY-MM-DD;id;fen;moves;rating;themes`: the UTC day, then the same fields as
+                  in `d/`. Lines are sorted by day, with no blank lines. A day can have no line (show the nearest earlier
+                  day's) or more than one, in the order Lichess published them (show the last). Years outside the
+                  manifest's `daily` range don't exist.
 
                 Data files are updated in place each month. Removed puzzles' lines are deleted, so line
                 positions can shift; they carry no meaning.

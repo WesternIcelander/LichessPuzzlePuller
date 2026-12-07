@@ -9,9 +9,9 @@ import java.util.Map;
  * The contents of one {@code daily/YYYY.txt} file in format {@code #d1} (PLAN.md §3 Daily puzzles): a
  * header line, then one {@link DailyPuzzle} per line.
  * <p>
- * Every date is in the file's (UTC) year, and lines are sorted by date, then time. A day may have no line or more
- * than one (the prefab shows a day's last line, the latest time). No id appears twice. There are no blank lines. The list is
- * unmodifiable.
+ * Every date is in the file's (UTC) year, and lines are sorted by date; lines of the same day keep their order (the
+ * order Lichess published them). A day may have no line or more than one (the prefab shows a day's last line). No id
+ * appears twice. There are no blank lines. The list is unmodifiable.
  */
 public record DailyFile(int year, List<DailyPuzzle> lines) {
     public static final String HEADER = "#d1";
@@ -27,10 +27,9 @@ public record DailyFile(int year, List<DailyPuzzle> lines) {
             if (d.date().getYear() != year) {
                 throw new IllegalArgumentException(where + d.date() + " is not in " + year);
             }
-            if (i > 0 && DailyPuzzle.ORDER.compare(d, lines.get(i - 1)) < 0) {
-                DailyPuzzle prev = lines.get(i - 1);
-                throw new IllegalArgumentException(where + d.date() + " " + d.timeText() + " is before the previous line's "
-                        + prev.date() + " " + prev.timeText() + " (not sorted)");
+            if (i > 0 && d.date().isBefore(lines.get(i - 1).date())) {
+                throw new IllegalArgumentException(where + d.date() + " is before the previous line's "
+                        + lines.get(i - 1).date() + " (not sorted)");
             }
             Integer prev = ids.putIfAbsent(d.id(), i);
             if (prev != null) {
@@ -48,7 +47,7 @@ public record DailyFile(int year, List<DailyPuzzle> lines) {
      * Parses a daily file. Line breaks may be {@code \n} or {@code \r\n}; a final line break is optional.
      *
      * @throws IllegalArgumentException if the header isn't {@code #d1}, a line is blank or doesn't parse,
-     *                                  a date is outside {@code year}, the lines aren't sorted by date and time, or an id repeats
+     *                                  a date is outside {@code year}, the dates aren't sorted, or an id repeats
      */
     public static DailyFile parse(int year, String text) {
         List<String> raw = SlotFile.splitLines(text);
