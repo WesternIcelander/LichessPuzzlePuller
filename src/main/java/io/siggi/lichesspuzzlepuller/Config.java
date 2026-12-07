@@ -16,8 +16,11 @@ import java.util.List;
  * @param maxStagedFileSize      refuse to stage any file larger than this many bytes
  * @param bandWidth              rating band width in points for newly created bands
  * @param fileTarget             target number of puzzles per data file
- * @param maxFilesPerBand        cap on files per band (the band's budget is this × fileTarget)
- * @param minFilesPerBand        a band below this file count relaxes its floor and/or is widened
+ * @param avgFilesPerBand        the average number of files per band; the total ({@code bands × this}) is
+ *                               shared out in proportion to each band's eligible supply ({@link FileBudget})
+ * @param maxFilesPerBand        hard cap on a band's file budget (unless it already has more files)
+ * @param minFilesPerBand        the smallest file budget a band gets (if its supply allows); a band whose
+ *                               supply is below this relaxes its floor and/or is widened
  * @param floor                  the hard quality floor a puzzle must pass to stay published
  * @param relaxedFloors          progressively looser floors for thin bands, tried in order
  * @param bandDriftMargin        a puzzle moves only if its rating leaves its band by more than this
@@ -31,6 +34,7 @@ public record Config(
         long maxStagedFileSize,
         int bandWidth,
         int fileTarget,
+        int avgFilesPerBand,
         int maxFilesPerBand,
         int minFilesPerBand,
         Floor floor,
@@ -46,8 +50,8 @@ public record Config(
         if (slotLimit <= 0) throw new IllegalArgumentException("slotLimit must be positive");
         if (bandWidth <= 0) throw new IllegalArgumentException("bandWidth must be positive");
         if (fileTarget <= 0) throw new IllegalArgumentException("fileTarget must be positive");
-        if (minFilesPerBand <= 0 || minFilesPerBand > maxFilesPerBand) {
-            throw new IllegalArgumentException("need 0 < minFilesPerBand <= maxFilesPerBand");
+        if (minFilesPerBand <= 0 || minFilesPerBand > avgFilesPerBand || avgFilesPerBand > maxFilesPerBand) {
+            throw new IllegalArgumentException("need 0 < minFilesPerBand <= avgFilesPerBand <= maxFilesPerBand");
         }
         if (bandDriftMargin < 0 || ratingRewriteMargin < 0) {
             throw new IllegalArgumentException("margins must not be negative");
@@ -70,6 +74,7 @@ public record Config(
                 50,
                 200,
                 150,
+                300,
                 20,
                 new Floor(50, 200, 100),
                 List.of(
@@ -82,7 +87,7 @@ public record Config(
         );
     }
 
-    /** Maximum number of puzzles a band may hold. */
+    /** Puzzles in a band at the hard cap of files (the most new candidates a band can ever take at once). */
     public int maxPuzzlesPerBand() {
         return maxFilesPerBand * fileTarget;
     }

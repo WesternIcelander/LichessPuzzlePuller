@@ -196,8 +196,8 @@ class PublisherTest {
     @Test
     void bandTableHasHeaderAndOneLinePerBand() {
         Planner.Summary s = new Planner.Summary(List.of(
-                new Planner.BandSummary(500, 549, true, 0, 0, 0, 0, 0, 0, 0, 0, 400, 2, 400, 2),
-                new Planner.BandSummary(550, 599, false, 1, 390, 3, 0, 10, 0, 0, 5, 5, 0, 395, 2)), 0);
+                new Planner.BandSummary(500, 549, true, 0, 0, 0, 0, 0, 0, 0, 0, 400, 2, 400, 2, 3),
+                new Planner.BandSummary(550, 599, false, 1, 390, 3, 0, 10, 0, 0, 5, 5, 0, 395, 2, 2)), 0);
         List<String> lines = Main.bandTable(s);
         assertEquals(3, lines.size());
         assertTrue(lines.get(0).startsWith("band"));

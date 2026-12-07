@@ -26,7 +26,9 @@ import java.util.TreeSet;
  *       reason a puzzle moves.</li>
  *   <li>Every other published puzzle stays on its line. Its stored rating is rewritten only if it changed by
  *       at least {@link Config#ratingRewriteMargin()}; FEN, moves and themes are rewritten if they changed.</li>
- *   <li>Then each band is filled up to its budget ({@link Config#maxPuzzlesPerBand()}) with its best-ranked
+ *   <li>Then each band is filled up to its budget ({@link FileBudget}: its file count × {@link Config#fileTarget()};
+ *       about {@link Config#avgFilesPerBand()} files on average, in proportion to the band's eligible supply, never
+ *       below its current file count) with its best-ranked
  *       unpublished candidates passing the band's floor. The chosen puzzles are placed in a seeded-random order
  *       (so every file is an even mix of the band's quality range and ratings): first into the open lines of
  *       files shorter than {@link Config#fileTarget()}, spread at random over those files (new lines go at
@@ -37,7 +39,7 @@ import java.util.TreeSet;
  * and entry.
  * <p>
  * Usage: create, feed every source puzzle to {@link #add(Puzzle)} (one streaming pass), then {@link #finish()}.
- * Only published puzzles and each band's best {@code maxPuzzlesPerBand} candidates per floor level are
+ * Only published puzzles and each band's best {@code maxPuzzlesPerBand} (the hard cap) candidates per floor level are
  * kept in memory. The result depends only on the state, the bands, the set of puzzles and the config, not
  * on the input order (unless the source has duplicate ids).
  */
@@ -45,7 +47,7 @@ public final class Planner {
     /** Per-band counts of what changed. {@code moved*} count puzzles leaving / joining the band by drift. */
     public record BandSummary(int lo, int hi, boolean isNew, int floorLevel, int kept, int ratingUpdated,
                               int contentUpdated, int removedGone, int removedBelowFloor, int movedOut,
-                              int movedIn, int added, int newSlots, int puzzles, int files) {
+                              int movedIn, int added, int newSlots, int puzzles, int files, int budgetFiles) {
         public int removed() {
             return removedGone + removedBelowFloor;
         }
@@ -255,10 +257,22 @@ public final class Planner {
         List<BandSummary> summaries = new ArrayList<>();
         SortedSet<Integer> reusedOrphans = new TreeSet<>();
         int target = config.fileTarget();
-        int budget = config.maxPuzzlesPerBand();
 
         Map<BandAcc, Integer> floorLevel = new HashMap<>();
         for (BandAcc b : bands) floorLevel.put(b, b.chosenLevel());
+
+        // File budgets (§6 Bands): shared out by each band's eligible supply (puzzles rated inside it passing
+        // its floor, published ones included), never below a published band's current file count.
+        long[] supply = new long[bands.size()];
+        int[] publishedFiles = new int[bands.size()];
+        for (int i = 0; i < bands.size(); i++) {
+            BandAcc b = bands.get(i);
+            supply[i] = b.counts[floorLevel.get(b)];
+            publishedFiles[i] = b.published == null ? 0 : b.published.slots().size();
+        }
+        int[] budgetFiles = FileBudget.allocate(supply, publishedFiles, config);
+        Map<BandAcc, Integer> budgetOf = new HashMap<>();
+        for (int i = 0; i < bands.size(); i++) budgetOf.put(bands.get(i), budgetFiles[i]);
 
         // Pass 1: decide stayers in every band, so `placed` holds all of them before any filling
         // (a drifted or new puzzle can't be placed twice).
@@ -313,6 +327,7 @@ public final class Planner {
 
             int count = 0;
             for (List<StoredPuzzle> f : files) count += f.size();
+            int budget = budgetOf.get(b) * target;
 
             // Choose the best candidates up to the budget (§4.1), then place them in seeded-random order:
             // first into the open lines of files below the target (spread over those files), then new slots.
@@ -354,7 +369,7 @@ public final class Planner {
             if (!slots.isEmpty()) newBands.add(new Band(b.lo, b.hi, slots));
             summaries.add(new BandSummary(b.lo, b.hi, b.published == null, level, b.kept, b.ratingUpdated,
                     b.contentUpdated, b.removedGone, b.removedBelowFloor, b.movedOut, b.movedIn, b.added,
-                    b.newSlots, count, slots.size()));
+                    b.newSlots, count, slots.size(), budgetOf.get(b)));
         }
 
         Manifest old = state.manifest();

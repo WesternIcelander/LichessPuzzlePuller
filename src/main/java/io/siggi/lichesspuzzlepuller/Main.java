@@ -114,14 +114,14 @@ public class Main {
 
     /** One line per band, with the header first. Zero counts are shown as {@code .} so changes stand out. */
     static List<String> bandTable(Planner.Summary summary) {
-        String format = "%-9s %-5s %-3s %8s %8s %8s %8s %8s %8s %8s %6s %8s %6s";
+        String format = "%-9s %-5s %-3s %8s %8s %8s %8s %8s %8s %8s %6s %8s %6s %6s";
         List<String> lines = new java.util.ArrayList<>();
         lines.add(String.format(format, "band", "floor", "", "kept", "rating", "content", "removed",
-                "movedIn", "movedOut", "added", "slots+", "puzzles", "files"));
+                "movedIn", "movedOut", "added", "slots+", "puzzles", "files", "budget"));
         for (Planner.BandSummary b : summary.bands()) {
             lines.add(String.format(format, b.lo() + "-" + b.hi(), "L" + b.floorLevel(), b.isNew() ? "new" : "",
                     n(b.kept()), n(b.ratingUpdated()), n(b.contentUpdated()), n(b.removed()), n(b.movedIn()),
-                    n(b.movedOut()), n(b.added()), n(b.newSlots()), n(b.puzzles()), n(b.files())));
+                    n(b.movedOut()), n(b.added()), n(b.newSlots()), n(b.puzzles()), n(b.files()), n(b.budgetFiles())));
         }
         return lines;
     }

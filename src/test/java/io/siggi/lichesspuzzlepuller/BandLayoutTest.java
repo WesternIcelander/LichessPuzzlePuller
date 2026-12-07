@@ -14,7 +14,7 @@ class BandLayoutTest {
     private static Config config(int min) {
         Config d = Config.defaults();
         return new Config(d.slotLimit(), d.publishedSizeBudget(), d.packedSizeWarning(), d.maxStagedFileSize(),
-                50, 1, Math.max(min, 250), min, d.floor(), d.relaxedFloors(),
+                50, 1, Math.max(min, 250), Math.max(min, 250), min, d.floor(), d.relaxedFloors(),
                 d.bandDriftMargin(), d.ratingRewriteMargin(), d.rankingSeed());
     }
 

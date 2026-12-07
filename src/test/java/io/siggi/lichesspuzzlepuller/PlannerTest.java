@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlannerTest {
     /** 4 puzzles per file, at most 3 files (12 puzzles) per band, minimum 1 file (4 puzzles). */
-    private static final Config CONFIG = new Config(100, 500_000_000L, 700_000_000L, 1_000_000L, 50, 4, 3, 1,
+    private static final Config CONFIG = new Config(100, 500_000_000L, 700_000_000L, 1_000_000L, 50, 4, 3, 3, 1,
             new Config.Floor(50, 200, 100), List.of(new Config.Floor(50, 100, 120)), 25, 25, 7);
 
     private static final List<BandLayout.Range> TWO_BANDS = List.of(new BandLayout.Range(1500, 1549), new BandLayout.Range(1600, 1649));
@@ -83,6 +83,30 @@ class PlannerTest {
         assertEquals(2, plan.summary().outsideBands());
         // A band with no puzzles gets no slots and no manifest line.
         assertEquals(1, plan.state().bands().size());
+    }
+
+    @Test
+    void budgetsFollowSupply() {
+        // Average 3 files per band (6 in all), cap 5: the band with 5× the supply gets 5× the files.
+        Config c = new Config(100, 500_000_000L, 700_000_000L, 1_000_000L, 50, 4, 3, 5, 1,
+                CONFIG.floor(), CONFIG.relaxedFloors(), 25, 25, 7);
+        List<Puzzle> in = concat(band("a", 1500, 40), band("b", 1600, 8));
+        Planner.Plan plan = Planner.plan(RepoState.empty(), TWO_BANDS, in, c);
+        List<Planner.BandSummary> s = plan.summary().bands();
+        assertEquals(5, s.get(0).budgetFiles());
+        assertEquals(1, s.get(1).budgetFiles());
+        assertEquals(20, s.get(0).puzzles());
+        assertEquals(5, s.get(0).files());
+        assertEquals(4, s.get(1).puzzles());
+        // Band b's supply grows to 50, so band a's proportional share drops to 3 of 6, but a published band's
+        // budget never shrinks below its files: a keeps its 5 files and all 20 puzzles, b gets what's left.
+        List<Puzzle> more = concat(band("a", 1500, 40), band("b", 1600, 50));
+        Planner.Plan next = Planner.plan(plan.state(), TWO_BANDS, more, c);
+        assertEquals(5, next.summary().bands().get(0).budgetFiles());
+        assertEquals(0, next.summary().bands().get(0).removed());
+        assertEquals(20, next.summary().bands().get(0).puzzles());
+        assertEquals(1, next.summary().bands().get(1).budgetFiles());
+        assertTrue(next.isNoOp());
     }
 
     @Test
@@ -294,7 +318,7 @@ class PlannerTest {
     }
 
     /** 100 puzzles per file, at most 20 files per band. */
-    private static final Config BIG = new Config(1000, 500_000_000L, 700_000_000L, 1_000_000L, 50, 100, 20, 1,
+    private static final Config BIG = new Config(1000, 500_000_000L, 700_000_000L, 1_000_000L, 50, 100, 20, 20, 1,
             CONFIG.floor(), CONFIG.relaxedFloors(), 25, 25, 7);
 
     /** {@code n} puzzles in the band at 1500, popularity 50..99 and plays 200..2000, ratings spread over the band. */
@@ -431,7 +455,7 @@ class PlannerTest {
 
     @Test
     void runsOutOfSlots() {
-        Config tiny = new Config(2, 1, 1, 1, 50, 4, 3, 1, CONFIG.floor(), CONFIG.relaxedFloors(), 25, 25, 7);
+        Config tiny = new Config(2, 1, 1, 1, 50, 4, 3, 3, 1, CONFIG.floor(), CONFIG.relaxedFloors(), 25, 25, 7);
         assertThrows(IllegalStateException.class,
                 () -> Planner.plan(RepoState.empty(), TWO_BANDS, band("a", 1500, 12), tiny));
     }

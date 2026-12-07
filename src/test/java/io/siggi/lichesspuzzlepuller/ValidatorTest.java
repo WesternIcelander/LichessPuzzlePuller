@@ -36,7 +36,7 @@ class ValidatorTest {
     static Config config(int slotLimit, long budget, long maxFile, long packedWarning) {
         Config d = Config.defaults();
         return new Config(slotLimit, budget, packedWarning, maxFile, d.bandWidth(), d.fileTarget(),
-                d.maxFilesPerBand(), d.minFilesPerBand(), d.floor(), d.relaxedFloors(), d.bandDriftMargin(),
+                d.avgFilesPerBand(), d.maxFilesPerBand(), d.minFilesPerBand(), d.floor(), d.relaxedFloors(), d.bandDriftMargin(),
                 d.ratingRewriteMargin(), d.rankingSeed());
     }
 
