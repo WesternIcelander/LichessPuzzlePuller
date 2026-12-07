@@ -87,6 +87,11 @@ rating 550 599 slots 20 39
 theme mateIn2 slots 1000 1009      ← future, ignored by prefabs that don't know "theme"
 ```
 
+- `rating lo hi slots a b [c d …]`: ratings `lo..hi` inclusive; the slots are the inclusive ranges
+  `a..b`, `c..d`, … in that order. A band that grows gets ranges appended (e.g. `slots 20 39 4000 4004`).
+- Any other line that occupies slots ends with `slots` followed by ranges in the same form, so the tool
+  can see which slots are taken without knowing the key.
+
 ### Puzzle files (about 200 per file, play 10, then fetch the next)
 
 The prefab fetches one file (about 200 puzzles), the player plays a **random 10** from it, and then it
@@ -337,9 +342,28 @@ its tests passing. The sections referenced hold the details.
       - Not wired into `Main` yet; the planner (step 9) is its first user.
       - Checked for real: the 1.18 GB CSV gives 6,217,718 puzzles with 0 skipped, max rating 3313, in
         about 2.6 s with a 256 MB heap.
-- [ ] **6. Repo state reader.** Parse the existing `m.txt` and `d/*.txt` into the current state: bands,
+- [x] **6. Repo state reader.** Parse the existing `m.txt` and `d/*.txt` into the current state: bands,
       slot lists, and puzzle id → (slot, line, stored rating). An empty repo gives an empty state.
       Round-trip tests.
+      - Done in `f219b52`: `RepoStateReader.read(repoDir, slotLimit)` → `RepoState(manifest, files, orphanSlots)`
+        with `index()` = puzzle id → `Location(slot, line, storedRating)` (line is 0-based after the header).
+        Model records: `Manifest` (`built`, `source`, `bands`, `otherLines`; `parse`/`format`), `Band(lo, hi, slots)`,
+        `SlotFile(slot, lines)` (`parse`/`format`), `StoredPuzzle(id, fen, moves, rating, themes)`. The
+        `format()` methods are what the writer (step 10) will use; read → format is byte-identical.
+        No `m.txt` gives an empty state. `Main.run` reads the state right after the `.gitignore` guard and
+        prints a one-line summary, so a broken repo fails before any download.
+      - Manifest syntax decided (§3 updated): `rating lo hi slots a b [c d …]`, inclusive ranges in order, so
+        a band that grows gets ranges appended. The formatter merges consecutive slots into ranges.
+        Unknown keys are kept verbatim (`otherLines`) and written back after the bands; if such a line has a
+        `slots` token, the ranges after it count as reserved, so the tool never allocates them.
+      - Holes: an empty line in a slot file is a hole (`null` in `SlotFile.lines`), so later lines keep their
+        positions. Whether the writer leaves unfilled holes as empty lines is decided in steps 9/10; if it
+        does, the prefab must skip empty lines.
+      - Errors are `IOException`s (abort): missing `#m1`/`#v1` header, a malformed line, overlapping bands, a
+        slot used twice or ≥ the slot limit, a missing band slot file, a duplicate puzzle id. `\r\n`, blank
+        manifest lines and a missing final newline are tolerated. Only band slots are parsed (other keys'
+        slots may be another format). `d/NNNNN.txt` files the manifest doesn't list are reported as
+        `orphanSlots` for the writer to delete.
 - [ ] **7. Quality (§4.1).** The floor check, a ranking comparator (popularity → plays → lower RD → seeded
       id hash), and per-band floor relaxation when a band can't reach its minimum file count.
 - [ ] **8. Band layout.** On the first build, compute bands: 50 pts wide, with edge bands widened until
