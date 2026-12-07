@@ -145,7 +145,7 @@ everywhere, and `NbPlays ≥ 1000` is strict at the low end. So instead of tunin
    up to the band's budget (about 250 files × 200).
 3. **Thin bands** (top edge): if a band can't reach its minimum file count, relax the floor
    one step at a time (e.g. RD ≤ 120, plays ≥ 100) for that band only, and/or widen the band.
-4. All numbers live in one config file. They're tunable, but the defaults should just work.
+4. All numbers live in one config (`Config.defaults()`). They're tunable, but the defaults should just work.
 
 The floor decides whether a puzzle may **stay**. The rank decides which **new** puzzles get in.
 That split is what keeps monthly diffs small (see 4.2).
@@ -262,13 +262,22 @@ Nothing at the moment.
 Work through these in order. Each step should leave the project building (`mvn -q package`) with
 its tests passing. The sections referenced hold the details.
 
-- [ ] **1. Project skeleton.** Main class `io.siggi.lichesspuzzlepuller.Main` with the CLI
+- [x] **1. Project skeleton.** Main class `io.siggi.lichesspuzzlepuller.Main` with the CLI
       `<repositoryDir> [--offline] [--no-push] [--dry-run]`. Add the JUnit 5 and `io.airlift:aircompressor`
       dependencies (a current aircompressor is fine, since newer releases need Java 22+). Set the pom to
       `maven.compiler.release` 25 and pin current plugin versions: compiler, surefire, jar, and shade.
       The pom's shade 3.2.1 predates Java 25 class files and may fail on them. Add a config with the defaults from §4.1 and §6 (slot limit 40000, published-size budget 500 MB, band width 50, file
       target 200, files-per-band cap/minimum, floor values, 25-pt margins). No GitHub user or repo name
       anywhere (§4).
+      - Done in `9a454cc`: `Main` + `Options` (CLI parsing, exit 2 with usage on bad args; the pipeline
+        is still a stub) and a `Config` record whose `defaults()` hold every number: slot limit 40000,
+        published-size budget 500 MB, packed-size warning 700 MB, max staged file 1 MB, band width 50,
+        file target 200, 250 max / 20 min files per band, floor pop ≥ 50 / plays ≥ 200 / RD ≤ 100,
+        relaxed floors RD ≤ 120 then plays ≥ 100, 25-pt drift and rewrite margins, ranking seed.
+        Defaults are in code (no config file is read yet).
+      - Versions: `io.airlift:aircompressor` 2.0.3 (latest of that artifact; the newer
+        `aircompressor-v3` line was not used), JUnit 5.14.5 via the BOM (JUnit 6 exists but the plan says 5),
+        compiler 3.16.0, surefire 3.6.1, jar 3.5.1, shade 3.6.2.
 - [ ] **2. `.gitignore` guard (§4.2 step 5).** Ensure `repository/.gitignore` contains `/*.csv`,
       `/*.zst` and `/*.part`. Append missing lines, and if any were added, commit only `.gitignore`
       before anything else. Git is driven via `ProcessBuilder` calling `git`. Test against a temp git repo.
