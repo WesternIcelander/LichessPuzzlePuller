@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -26,7 +27,7 @@ class DailyFilesTest {
 
     static final int LIMIT = 40000;
     static final String SOURCE = WriterTest.SOURCE;
-    static final String V2UUI = "2026-12-07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;"
+    static final String V2UUI = "2026-12-07;17:49:07;V2uuI;r3Rr1k/ppp2Ppp/5b2/3b4/2B5/8/PPP3PP/4R1K1 b - - 1 19;"
             + "d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q;1989;advancedPawn advantage clearance endgame long pin promotion";
 
     @BeforeEach
@@ -37,7 +38,11 @@ class DailyFilesTest {
     }
 
     static DailyPuzzle d(String date, String id) {
-        return new DailyPuzzle(LocalDate.parse(date), p(id, 1500));
+        return d(date, "12:00:00", id);
+    }
+
+    static DailyPuzzle d(String date, String time, String id) {
+        return new DailyPuzzle(LocalDate.parse(date), LocalTime.parse(time), p(id, 1500));
     }
 
     static SortedMap<Integer, DailyFile> sampleDaily() {
@@ -58,20 +63,29 @@ class DailyFilesTest {
     void lineRoundTrip() {
         DailyPuzzle d = DailyPuzzle.parse(V2UUI);
         assertEquals(LocalDate.of(2026, 12, 7), d.date());
+        assertEquals(LocalTime.of(17, 49, 7), d.time());
+        assertEquals("17:49:07", d.timeText());
         assertEquals("V2uuI", d.id());
         assertEquals(1989, d.puzzle().rating());
         assertEquals("d5c4 e8a8 f8a8 e1e8 a8e8 f7e8q", d.puzzle().moves());
         assertEquals(V2UUI, d.toLine());
+        // Midnight still has its seconds.
+        assertEquals("2026-01-01;00:00:00;", d("2026-01-01", "00:00", "x").toLine().substring(0, 20));
+        assertEquals(d, DailyPuzzle.at(Instant.parse("2026-12-07T17:49:07.999Z"), d.puzzle()));
     }
 
     @Test
     void badLinesAreRejected() {
-        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-07;a;b;c;1;x;extra"));
+        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-07;10:00:00;a;b;c;1;x;extra"));
+        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-07;a;b;c;1;x")); // no time
         assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("a;b;c;1;x"));
-        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-7;a;b;c;1;x"));
-        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-02-30;a;b;c;1;x"));
-        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-07;a;b;c;x;x"));
-        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("+2026-12-07;a;b;c;1;x"));
+        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-7;10:00:00;a;b;c;1;x"));
+        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-02-30;10:00:00;a;b;c;1;x"));
+        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-07;10:00:00;a;b;c;x;x"));
+        assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("+2026-12-07;10:00:00;a;b;c;1;x"));
+        for (String t : List.of("10:00", "1:00:00", "24:00:00", "10:60:00", "10:00:60", "10:00:00.5", "10-00-00")) {
+            assertThrows(IllegalArgumentException.class, () -> DailyPuzzle.parse("2026-12-07;" + t + ";a;b;c;1;x"), t);
+        }
     }
 
     @Test
@@ -94,6 +108,12 @@ class DailyFilesTest {
                 () -> DailyFile.parse(2022, "#d1\n" + a + "\n")).getMessage().contains("is not in 2022"));
         assertTrue(assertThrows(IllegalArgumentException.class,
                 () -> DailyFile.parse(2021, "#d1\n" + a + "\n" + b + "\n")).getMessage().contains("not sorted"));
+        // Same day: sorted by time.
+        String late = d("2021-01-01", "18:00:00", "ccccc").toLine(), early = d("2021-01-01", "06:00:00", "ddddd").toLine();
+        assertEquals(2, DailyFile.parse(2021, "#d1\n" + early + "\n" + late + "\n").lines().size());
+        assertTrue(assertThrows(IllegalArgumentException.class,
+                () -> DailyFile.parse(2021, "#d1\n" + late + "\n" + early + "\n")).getMessage()
+                .contains("2021-01-01 06:00:00 is before the previous line's 2021-01-01 18:00:00 (not sorted)"));
         assertTrue(assertThrows(IllegalArgumentException.class,
                 () -> DailyFile.parse(2021, "#d1\n" + b + "\n\n" + a + "\n")).getMessage().contains("line 3: blank line"));
         assertTrue(assertThrows(IllegalArgumentException.class,

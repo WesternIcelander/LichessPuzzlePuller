@@ -16,13 +16,18 @@ import java.util.TreeMap;
 /**
  * Daily history from the CSV in monthly mode (PLAN.md §3 Daily puzzles, "History"):
  * <ul>
- *   <li>Every source row with a {@code DailyDate} is a daily on the UTC date of that timestamp. It's added only if
+ *   <li>Every source row with a {@code DailyDate} is a daily on the UTC date and time (to the second) of that
+ *       timestamp. It's added only if
  *       its id isn't in {@code daily/} yet <b>and</b> that date has no line yet (in the published state), so days
  *       recorded by daily mode win. Several CSV dailies on one free day are all added, in timestamp order (the
  *       prefab shows a day's last line).</li>
  *   <li>Every published daily still in the source gets the same refresh rules as a {@code d/} line: its rating is
  *       rewritten if it changed by at least {@link Config#ratingRewriteMargin()}; FEN, moves and themes if they
  *       changed. Its day never changes.</li>
+ *   <li>A published daily's time is corrected to the source's exact {@code DailyDate} time if that timestamp's UTC
+ *       date equals the recorded date (daily mode records the time of the first check that saw the puzzle, up to about
+ *       an hour late). If the dates differ (a rotation just before midnight UTC), the line is kept as recorded.
+ *       Lines are kept sorted by date, then time.</li>
  *   <li>A published daily whose puzzle is missing from a source published <em>after</em> its day is removed
  *       (Lichess deleted it). Days on or after the source's date are kept: daily mode may have recorded them after
  *       the dump.</li>
@@ -37,14 +42,16 @@ public final class DailyHistory {
      * @param kept           published dailies that stay (refreshed or not)
      * @param ratingUpdated  of those, how many got a new rating
      * @param contentUpdated of those, how many got a new FEN, moves or themes
+     * @param timeCorrected  of those, how many got the source's exact time
      * @param removed        published dailies missing from a source published after their day
      * @param added          dailies added from the source
      * @param skippedTaken   new source dailies not added because their day already has a published line
      */
-    public record Summary(int kept, int ratingUpdated, int contentUpdated, int removed, int added, int skippedTaken) {
+    public record Summary(int kept, int ratingUpdated, int contentUpdated, int timeCorrected, int removed, int added,
+                          int skippedTaken) {
         public String describe() {
             return "kept " + kept + ", rating-updated " + ratingUpdated + ", content-updated " + contentUpdated
-                    + ", removed " + removed + ", added " + added
+                    + ", time-corrected " + timeCorrected + ", removed " + removed + ", added " + added
                     + (skippedTaken == 0 ? "" : " (" + skippedTaken + " in the CSV skipped: day already recorded)");
         }
     }
@@ -107,7 +114,7 @@ public final class DailyHistory {
     public Result finish() {
         if (finished) throw new IllegalStateException("already finished");
         finished = true;
-        int kept = 0, ratingUpdated = 0, contentUpdated = 0, removed = 0, added = 0, skippedTaken = 0;
+        int kept = 0, ratingUpdated = 0, contentUpdated = 0, timeCorrected = 0, removed = 0, added = 0, skippedTaken = 0;
 
         // Published lines, in order: refreshed, kept or removed.
         List<DailyPuzzle> lines = new ArrayList<>();
@@ -134,7 +141,15 @@ public final class DailyHistory {
                 if (!np.fen().equals(o.fen()) || !np.moves().equals(o.moves()) || !np.themes().equals(o.themes())) {
                     contentUpdated++;
                 }
-                lines.add(new DailyPuzzle(old.date(), np));
+                DailyPuzzle line = old.withPuzzle(np);
+                if (now.dailyDate() != null) {
+                    DailyPuzzle exact = DailyPuzzle.at(now.dailyDate(), np);
+                    if (exact.date().equals(old.date()) && !exact.time().equals(old.time())) {
+                        line = line.withTime(exact.time());
+                        timeCorrected++;
+                    }
+                }
+                lines.add(line);
             }
         }
 
@@ -142,16 +157,17 @@ public final class DailyHistory {
         List<SourceDaily> fresh = new ArrayList<>(sourceDailies.values());
         fresh.sort(Comparator.comparing(SourceDaily::time).thenComparing(d -> d.puzzle().id()));
         for (SourceDaily d : fresh) {
-            LocalDate day = Puzzle.utcDay(d.time());
-            if (publishedDays.contains(day)) {
+            DailyPuzzle line = DailyPuzzle.at(d.time(), d.puzzle());
+            if (publishedDays.contains(line.date())) {
                 skippedTaken++;
                 continue;
             }
-            lines.add(new DailyPuzzle(day, d.puzzle()));
+            lines.add(line);
             added++;
         }
-        // Stable: a day's published lines keep their order; a free day's new lines stay in time order.
-        lines.sort(Comparator.comparing(DailyPuzzle::date));
+        // By date, then time. Stable: lines with the same date and time keep their order (published first, then
+        // new ones in timestamp-then-id order).
+        lines.sort(DailyPuzzle.ORDER);
 
         Map<Integer, List<DailyPuzzle>> byYear = new TreeMap<>();
         for (DailyPuzzle d : lines) byYear.computeIfAbsent(d.date().getYear(), y -> new ArrayList<>()).add(d);
@@ -162,6 +178,7 @@ public final class DailyHistory {
         SortedMap<Integer, DailyFile> old = new TreeMap<>();
         for (DailyFile f : state.daily().values()) if (!f.lines().isEmpty()) old.put(f.year(), f);
         boolean changed = !old.equals(daily);
-        return new Result(daily, new Summary(kept, ratingUpdated, contentUpdated, removed, added, skippedTaken), changed);
+        return new Result(daily, new Summary(kept, ratingUpdated, contentUpdated, timeCorrected, removed, added,
+                skippedTaken), changed);
     }
 }

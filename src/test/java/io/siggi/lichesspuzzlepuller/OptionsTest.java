@@ -14,6 +14,15 @@ class OptionsTest {
         assertFalse(o.offline());
         assertFalse(o.noPush());
         assertFalse(o.dryRun());
+        assertFalse(o.daily());
+    }
+
+    @Test
+    void daily() {
+        Options o = Options.parse("repo", "--daily", "--no-push");
+        assertTrue(o.daily());
+        assertTrue(o.noPush());
+        assertThrows(IllegalArgumentException.class, () -> Options.parse("repo", "--daily", "--offline"));
     }
 
     @Test

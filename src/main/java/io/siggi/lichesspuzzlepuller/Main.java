@@ -24,16 +24,36 @@ public class Main {
         }
         Config config = Config.defaults();
         System.out.println("Repository: " + options.repositoryDir().toAbsolutePath().normalize()
+                + (options.daily() ? " [daily]" : "")
                 + (options.offline() ? " [offline]" : "")
                 + (options.noPush() ? " [no-push]" : "")
                 + (options.dryRun() ? " [dry-run]" : ""));
         System.out.println("Slot limit: " + config.slotLimit());
         try {
-            run(options, config);
+            if (options.daily()) runDaily(options, config, new DailyMode());
+            else run(options, config);
         } catch (IOException e) {
             System.err.println("Error: " + e.getMessage());
             System.exit(1);
         }
+    }
+
+    /** Daily mode (PLAN.md §3 Daily puzzles): touches only {@code m.txt}'s {@code daily} line and {@code daily/}. */
+    static DailyMode.Result runDaily(Options options, Config config, DailyMode mode) throws IOException {
+        DailyMode.Result r = mode.run(new Git(options.repositoryDir()), config, options.dryRun(), options.noPush());
+        if (!r.ignore().addedLines().isEmpty()) {
+            System.out.println((options.dryRun() ? "Would add to .gitignore: " : "Added to .gitignore: ")
+                    + String.join(" ", r.ignore().addedLines()) + (r.ignore().committed() ? " (committed)" : ""));
+        }
+        System.out.println("Daily " + r.today() + ": " + (options.dryRun() && r.added() != null ? "would be " : "")
+                + r.describe());
+        if (r.added() != null) System.out.println("  " + r.added().toLine());
+        for (String w : r.validated().warnings()) System.out.println("Warning: " + w);
+        System.out.println("Validated" + (options.dryRun() ? " (planned)" : "") + ": " + r.validated().describe());
+        if (r.published() != null) System.out.println("Commit: " + r.published().describe());
+        else if (r.added() != null) System.out.println("Commit: dry run, would commit \""
+                + DailyMode.commitMessage(r.today()) + "\"" + (options.noPush() ? "" : " and push"));
+        return r;
     }
 
     static void run(Options options, Config config) throws IOException {

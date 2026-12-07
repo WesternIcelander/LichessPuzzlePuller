@@ -213,14 +213,89 @@ public final class Validator {
     }
 
     /**
+     * Daily mode (PLAN.md §3 Daily mode, §9 step A22): validates only what daily mode touches, so it works in a sparse
+     * checkout without {@code d/}. {@code m.txt} must exist and parse (its slots are not opened), every
+     * {@code daily/YYYY.txt} must parse, the daily checks of {@link #validateRepo} apply, and {@code m.txt} and each daily
+     * file must be within {@link Config#maxStagedFileSize()}.
+     */
+    public static Result validateDaily(Git git, Config config) throws IOException {
+        Path repoDir = git.workTree();
+        Path manifestFile = repoDir.resolve(Manifest.FILE_NAME);
+        if (!Files.isRegularFile(manifestFile)) {
+            throw new ValidationException(List.of(Manifest.FILE_NAME + " is missing"));
+        }
+        SortedMap<Integer, DailyFile> daily;
+        try {
+            daily = RepoStateReader.readDaily(repoDir);
+        } catch (IOException e) {
+            throw new ValidationException(List.of(e.getMessage()));
+        }
+        return validateDailyPlanned(git, Files.readString(manifestFile, StandardCharsets.UTF_8), daily, config);
+    }
+
+    /**
+     * Like {@link #validateDaily}, on a manifest text and daily files in memory (for daily mode's {@code --dry-run}, and
+     * for {@link #validateDaily} itself). Each daily file is formatted and parsed back.
+     */
+    public static Result validateDailyPlanned(Git git, String manifestText, SortedMap<Integer, DailyFile> planned,
+                                              Config config) throws IOException {
+        List<String> problems = new ArrayList<>();
+        Manifest manifest;
+        try {
+            manifest = Manifest.parse(manifestText, config.slotLimit());
+        } catch (IllegalArgumentException e) {
+            throw new ValidationException(List.of(e.getMessage()));
+        }
+        long total = manifestText.getBytes(StandardCharsets.UTF_8).length;
+        if (total > config.maxStagedFileSize()) {
+            problems.add(Manifest.FILE_NAME + " is " + total + " bytes, over the file limit of " + config.maxStagedFileSize());
+        }
+        int count = 1;
+        SortedMap<Integer, DailyFile> daily = new TreeMap<>();
+        for (DailyFile f : planned.values()) {
+            byte[] bytes = f.format().getBytes(StandardCharsets.UTF_8);
+            try {
+                DailyFile back = DailyFile.parse(f.year(), new String(bytes, StandardCharsets.UTF_8));
+                if (!back.equals(f)) problems.add(DailyFile.fileName(f.year()) + " doesn't read back as written");
+                daily.put(f.year(), back);
+            } catch (IllegalArgumentException e) {
+                problems.add(e.getMessage());
+            }
+            if (bytes.length > config.maxStagedFileSize()) {
+                problems.add(DailyFile.fileName(f.year()) + " is " + bytes.length
+                        + " bytes, over the file limit of " + config.maxStagedFileSize());
+            }
+            total += bytes.length;
+            count++;
+        }
+        checkDaily(manifest, daily, problems);
+        if (!problems.isEmpty()) throw new ValidationException(problems);
+        RepoState state = new RepoState(Manifest.empty(), new TreeMap<>(), new TreeSet<>(), daily);
+        return finish(git, config, state, count, total);
+    }
+
+    /**
      * Checks every blob in the index (what the next commit will contain) against
      * {@link Config#maxStagedFileSize()}. Call it after {@code git add}, right before {@code git commit}.
      */
     public static void checkStaged(Git git, long maxSize) throws IOException {
+        checkStaged(git, maxSize, List.of());
+    }
+
+    /**
+     * Like {@link #checkStaged(Git, long)}, limited to the index entries under {@code pathspecs} (all of them if empty).
+     * Daily mode uses it so a sparse or partial checkout never has to look at {@code d/}'s blobs.
+     */
+    public static void checkStaged(Git git, long maxSize, List<String> pathspecs) throws IOException {
         // "<mode> <object> <stage>\t<path>\0" per index entry.
         List<String> paths = new ArrayList<>();
         StringBuilder objects = new StringBuilder();
-        for (String entry : git.run("ls-files", "-s", "-z").split("\0")) {
+        List<String> args = new ArrayList<>(List.of("ls-files", "-s", "-z"));
+        if (!pathspecs.isEmpty()) {
+            args.add("--");
+            args.addAll(pathspecs);
+        }
+        for (String entry : git.run(args.toArray(String[]::new)).split("\0")) {
             if (entry.isEmpty()) continue;
             int tab = entry.indexOf('\t');
             String[] meta = entry.substring(0, tab).split(" ");

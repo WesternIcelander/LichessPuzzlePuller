@@ -66,18 +66,48 @@ public final class Publisher {
      * @throws IOException                   if git fails, including a rejected push
      */
     public static Result publish(Git git, String message, long maxStagedFileSize, boolean noPush) throws IOException {
-        git.run("add", "-A");
-        try {
-            Validator.checkStaged(git, maxStagedFileSize);
-        } catch (Validator.ValidationException e) {
-            unstage(git);
-            throw e;
-        }
-        List<String> staged = stagedPaths(git);
+        return publish(git, message, maxStagedFileSize, noPush, null);
+    }
+
+    /**
+     * Like {@link #publish(Git, String, long, boolean)}, but if {@code paths} isn't {@code null}, only those paths are
+     * staged, checked and committed ({@code git add -A -- paths}, {@code git commit -- paths}); nothing else in the index
+     * or the work tree is looked at. An empty list commits nothing (the push still runs). Daily mode uses this, so it
+     * works in a sparse checkout without {@code d/}.
+     */
+    public static Result publish(Git git, String message, long maxStagedFileSize, boolean noPush, List<String> paths)
+            throws IOException {
+        List<String> staged;
         String commit = null;
-        if (!staged.isEmpty()) {
-            git.run("commit", "--quiet", "-m", message);
-            commit = git.run("rev-parse", "HEAD").strip();
+        if (paths == null) {
+            git.run("add", "-A");
+            try {
+                Validator.checkStaged(git, maxStagedFileSize);
+            } catch (Validator.ValidationException e) {
+                unstage(git);
+                throw e;
+            }
+            staged = stagedPaths(git, List.of());
+            if (!staged.isEmpty()) {
+                git.run("commit", "--quiet", "-m", message);
+                commit = git.run("rev-parse", "HEAD").strip();
+            }
+        } else if (paths.isEmpty()) {
+            staged = List.of();
+        } else {
+            git.run(withPaths(List.of("add", "-A"), paths));
+            try {
+                Validator.checkStaged(git, maxStagedFileSize, paths);
+            } catch (Validator.ValidationException e) {
+                if (hasHead(git)) git.run(withPaths(List.of("reset", "--quiet"), paths));
+                else git.run(withPaths(List.of("rm", "-r", "--cached", "--quiet", "--ignore-unmatch"), paths));
+                throw e;
+            }
+            staged = stagedPaths(git, paths);
+            if (!staged.isEmpty()) {
+                git.run(withPaths(List.of("commit", "--quiet", "-m", message), staged));
+                commit = git.run("rev-parse", "HEAD").strip();
+            }
         }
         if (noPush) return new Result(staged, commit, message, null, "not pushed (--no-push)");
         if (!hasHead(git)) return new Result(staged, commit, message, null, "nothing to push (no commits)");
@@ -87,12 +117,25 @@ public final class Publisher {
 
     /** Paths staged relative to {@code HEAD} (or all staged paths if there's no commit yet). */
     static List<String> stagedPaths(Git git) throws IOException {
-        String out = hasHead(git)
-                ? git.run("diff", "--cached", "--name-only", "-z", "--no-renames")
-                : git.run("ls-files", "--cached", "-z");
+        return stagedPaths(git, List.of());
+    }
+
+    /** {@link #stagedPaths(Git)} limited to {@code pathspecs} (all if empty). */
+    static List<String> stagedPaths(Git git, List<String> pathspecs) throws IOException {
+        List<String> base = hasHead(git)
+                ? List.of("diff", "--cached", "--name-only", "-z", "--no-renames")
+                : List.of("ls-files", "--cached", "-z");
+        String out = git.run(pathspecs.isEmpty() ? base.toArray(String[]::new) : withPaths(base, pathspecs));
         List<String> paths = new ArrayList<>();
         for (String p : out.split("\0")) if (!p.isEmpty()) paths.add(p);
         return paths;
+    }
+
+    private static String[] withPaths(List<String> args, List<String> paths) {
+        List<String> all = new ArrayList<>(args);
+        all.add("--");
+        all.addAll(paths);
+        return all.toArray(String[]::new);
     }
 
     static boolean hasHead(Git git) throws IOException {
