@@ -706,9 +706,27 @@ its tests passing. The sections referenced hold the details.
       - Tests: `DailyFilesTest` (18): line and file round trips (incl. the `V2uuI` line from §3, `\r\n`, no final
         newline), rejected lines and files, the manifest line, write → read → rerun no-op, only changed years written,
         a new year extends the line, emptied years deleted, dry run, reader errors, and every validator check.
-- [ ] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
+- [x] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
       in the CSV reader. Apply the add/refresh/remove rules in §3 Daily puzzles. Tests: a fixture with dailies on the same
       day and on gap days, a rerun is a no-op, and an existing day wins over the CSV.
+      - Done in `f4528e5`: `Puzzle` gained `dailyDate` (`Instant`, null if never the daily; the 8-arg constructor
+        stays) and `dailyDay()` (its UTC date). The CSV reader reads `DailyDate` if the header has it; an empty value or
+        a row ending before it means no daily, a non-number or negative value skips the row like any bad number.
+      - `DailyHistory` runs in the planner's CSV pass (`Main` feeds both) and `Main` writes
+        `plan.state().withDaily(history.finish().daily())`. Rules: a CSV daily is added only if its id isn't in `daily/`
+        and its day has no published line; several on one free day are all added in timestamp order (then id).
+        Published dailies are refreshed like `d/` lines (`ratingRewriteMargin`, FEN/moves/themes); their day never
+        changes, even if the CSV says another. A published daily missing from the CSV is removed only if the source's
+        UTC date (`Last-Modified`) is **after** its day; same-day or later lines are kept. No quality floor. Emptied
+        years are dropped (the writer deletes their file). A duplicate source id: the first row counts. A `Daily:` line
+        prints kept / rating-updated / content-updated / removed / added (and CSV dailies skipped for a taken day).
+      - Tests: `DailyHistoryTest` (12) with fixture `dailies.csv`: UTC day boundaries (…59.999 vs next day), no
+        `DailyDate` column, bad values skipped; first build with two same-day pairs (out of CSV order), gap days and the
+        year boundary; rerun no-op (also in reversed input order, and through writer → reader with 0 files written);
+        existing day and existing id win over the CSV; refresh at/under the margin; removal only before the source date;
+        merge into a later year; duplicate rows; no dailies.
+      - Checked with a dry run on `repository/` (`--offline --no-push --dry-run`, nothing written): `added 1839`,
+        7 daily files 2020–2026, validator passes; the `d/` plan is still a no-op. A24 does the real build.
 - [ ] **A21. PGN replay.** SAN → moves → FEN from the start position, with legal move generation covering castling,
       en passant, promotion, check suffixes and disambiguation. Use a small Maven Central library if a good one
       exists, otherwise write a minimal one. Tests: a saved `/api/puzzle/daily` response (fixture) whose result
