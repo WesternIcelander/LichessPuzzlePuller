@@ -680,10 +680,32 @@ its tests passing. The sections referenced hold the details.
       - Rerun: `kept 1560000`, `wrote 0 files`, `nothing to commit`; `repository/` stays clean at `baef395`.
       - Note: packed git size reads 144 MB because the old `666f53c` objects are still in the pack (unreachable). A
         `git -C repository gc --prune=now` before B1 would drop them; they're never pushed either way.
-- [ ] **A19. Daily files: model, reader, writer, validator.** `daily/YYYY.txt` with header `#d1` and lines
+- [x] **A19. Daily files: model, reader, writer, validator.** `daily/YYYY.txt` with header `#d1` and lines
       `YYYY-MM-DD;id;fen;moves;rating;themes` (§3 Daily puzzles). The repo state reader reads them. The writer writes
       only changed years, and the `daily first last` manifest line. The validator checks: dates belong to the file's year, sorted,
       no blank lines, no id twice across `daily/`, and the manifest range matches the files. Round-trip tests.
+      - Done in `3d27820`: `DailyPuzzle(date, StoredPuzzle)` (`parse`/`toLine`; the date must be exactly `YYYY-MM-DD`
+        and valid) and `DailyFile(year, lines)` (`#d1`, `parse`/`format`, `fileName` = `daily/YYYY.txt`). A `DailyFile`
+        rejects a date outside its year, a date before the previous line's (same day twice is fine), a repeated id and,
+        when parsed, a blank line or a wrong header, so the reader and both validator paths reject those too.
+      - `Manifest` gained a typed `daily` component (`DailyRange(first, last)`, nullable; a second `daily` line, wrong
+        arity, non-4-digit years or `first > last` don't parse). It's formatted after the `rating` lines, before other keys.
+        `RepoState` gained `daily` (year → `DailyFile`), `dailyIndex()` (id → day; an id on two days anywhere is rejected)
+        and `dailyRange()` (first and last year with a line). The 3-arg constructors stay, with no dailies; the planner
+        carries the dailies and the manifest's `daily` over unchanged.
+      - Reader: every `daily/YYYY.txt` is read from `daily/` itself, whatever `m.txt` says (other names there are
+        ignored), so A22's sparse checkout can use it.
+      - Writer: each year with at least one line is written only if its bytes differ; `daily/YYYY.txt` files of other
+        (or emptied) years are deleted. `m.txt`'s `daily first last` is set from `dailyRange()` and dropped when there are
+        no dailies; any daily change moves `built`, like a data file. `README.md` and `index.html` now describe
+        `daily/YYYY.txt` and the `daily` key, so the next real run rewrites them (a dry run on `repository/` shows only
+        those two, as expected).
+      - Validator: also fails on an empty daily file, and on a `daily` line that is missing, extra or not exactly the
+        first and last year present (gaps in between are allowed: such years just don't exist). `validatePlanned`
+        round-trips each planned year and counts its size. `Result` gained `dailyFiles`/`dailyPuzzles`.
+      - Tests: `DailyFilesTest` (18): line and file round trips (incl. the `V2uuI` line from §3, `\r\n`, no final
+        newline), rejected lines and files, the manifest line, write → read → rerun no-op, only changed years written,
+        a new year extends the line, emptied years deleted, dry run, reader errors, and every validator check.
 - [ ] **A20. Daily history from the CSV (monthly mode).** Convert `DailyDate` (epoch ms) to a UTC date, and parse it
       in the CSV reader. Apply the add/refresh/remove rules in §3 Daily puzzles. Tests: a fixture with dailies on the same
       day and on gap days, a rerun is a no-op, and an existing day wins over the CSV.
