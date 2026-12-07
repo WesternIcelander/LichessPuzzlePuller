@@ -128,6 +128,8 @@ Other files: `index.html` (human landing page + Lichess CC0 attribution), `.noje
 - The first line is the format header `#v1`, and every other line is one puzzle: `id;fen;moves;rating;themes`.
   The header lets the prefab reject a format it doesn't understand.
 - `;` never appears in FEN, UCI, or themes, so parsing is just `Split(';')` / `Split(' ')`.
+- An **empty line** is a hole left by a removed puzzle that couldn't be refilled yet (§4.2 steps 3–4).
+  It keeps the later lines in place. The prefab skips empty lines.
 - `GameUrl`, `OpeningTags`, `NbPlays`, `Popularity`, `RatingDeviation`, and `DailyDate` are dropped unless the prefab
   needs them. The id can rebuild the URL as `lichess.org/training/<id>`.
 
@@ -401,7 +403,7 @@ its tests passing. The sections referenced hold the details.
       - Follow-up for step 9: the outer bands end at the data's edges, so a future puzzle rated outside
         350–3199 has no band. The planner can append a new band for it (§4.2 step 2 allows new bands), or
         skip it. The prefab should clamp a player's rating to the nearest band.
-- [ ] **9. Incremental planner (§4.2 steps 3–4).** A pure function `(currentState, newPuzzles,
+- [x] **9. Incremental planner (§4.2 steps 3–4).** A pure function `(currentState, newPuzzles,
       config) → newState + change summary`. It keeps puzzles in place, removes gone or below-floor ones, moves
       only on band drift beyond the margin, rewrites stored ratings only past the margin, fills holes in
       place, tops up files, and allocates new slots only when needed. Tests:
@@ -410,6 +412,32 @@ its tests passing. The sections referenced hold the details.
       - a deleted puzzle's hole gets refilled at the same line,
       - drift moves exactly that puzzle,
       - the output is deterministic.
+      - Done in `2ce82e0`: `Planner` (streaming: `new Planner(state, bands, config)`, `add(puzzle)` per CSV row,
+        `finish()`; `Planner.plan(...)` for a whole list) → `Plan(state, summary, changedSlots, manifestChanged)`.
+        The new `RepoState` keeps `built`/`source`/other manifest lines as they were (the writer, step 10, sets
+        `built`/`source`). `Summary` has per-band kept / rating-updated / content-updated / removed (gone, below
+        floor) / drifted out / moved in / added / new slots / puzzles / files / holes, plus a count of puzzles
+        rated outside every band. 17 tests, including the five listed.
+      - Rules as built: drift means rating `< lo − 25` or `> hi + 25` (exactly 25 outside stays). A stored
+        rating is rewritten when it differs by ≥ 25. FEN/moves/themes are rewritten when changed. A drifted
+        puzzle is offered to the band its rating now falls in **ahead of new puzzles** (if it passes that band's
+        floor); with no band there, it's just removed. Each band's floor is chosen per §4.1 step 3 from all
+        source puzzles rated inside it, and governs both staying and entry.
+      - Filling, per band (lowest band first), only while the band is under its budget (250 × 200): holes in
+        place (slot order, line order), then top up files shorter than 200, then new slots. New slots are the
+        lowest free numbers, appended to the band's slot list; slots reserved by other manifest keys are never
+        used, and orphan slots (retired files still present) only when nothing else is free. Running out of
+        slots throws. A first-build band that gets no puzzles gets no manifest line.
+      - Holes decided: an unfilled hole inside a file stays an empty line (the prefab must skip empty lines,
+        §3); trailing holes are trimmed, since nothing after them can move.
+      - Memory: published puzzles plus each band's best 50k candidates per still-possible floor level are
+        held (looser levels are dropped as soon as a stricter one reaches the minimum). Duplicate source ids
+        are tolerated (first published row wins; a candidate is placed once).
+      - Wired into `Main`: after the band layout, one more CSV pass feeds the planner and the totals are
+        printed (on a first build that's a second pass, since the layout needs the full histogram first).
+      - Checked on the real CSV (first build, dry run): about 10 s, 2.2 GB peak RSS, **1,966,090 puzzles in
+        9,842 files** with the default budget. That's well above §3's estimate (about 7k files / 125 MB), because
+        the §4.1 floor is looser than the filter used there; to review in step 13 (e.g. lower `maxFilesPerBand`).
 - [ ] **10. Writer.** Write only files whose content changed. Write `m.txt` (format in §3), `index.html`
       (relative links + Lichess CC0 attribution), `README.md` and `.nojekyll`. Remove files for slots
       that are no longer used. `--dry-run` prints the summary and writes nothing.
