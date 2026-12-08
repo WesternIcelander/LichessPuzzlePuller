@@ -900,10 +900,18 @@ its tests passing. The sections referenced hold the details.
         (`baef395` → `89435c4` → `4040038`, none pushed). Published: 7,812 files, 201.4 MB.
       - gc: `reflog expire --expire-unreachable=now --all` then `gc --prune=now`: pack **79 MB**, 7,825 objects (only the
         three reachable commits), `fsck` clean.
-- [ ] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
+- [x] **B1. Publish (needs your go-ahead).** The repo `WesternIcelander/ChessPuzzles` is already created and set as
       `repository/`'s `origin`. Push `main`, then enable Pages (branch `main`, root). Verify
       `https://westernicelander.github.io/ChessPuzzles/m.txt` and one
       `d/NNNNN.txt` load over HTTPS without redirects.
+      - Done with the tool at `de648a2` (no code change): `java -jar … repository` without `--no-push`. Its HEAD check
+        matched `m.txt`'s source, so it only pushed: `repository/` `main` → `origin/main` at `4040038` (3 commits,
+        about 79 MB packed). Pages was enabled via `gh api -X POST repos/WesternIcelander/ChessPuzzles/pages` (branch `main`,
+        path `/`, HTTPS enforced). The first build was `built` in about 39 s.
+      - Verified at `https://westernicelander.github.io/ChessPuzzles/`: `m.txt`, `d/00000.txt`, `d/07799.txt`,
+        `daily/2020.txt`, `daily/2026.txt` and `index.html` return 200 with no redirect (`text/plain`; `index.html` is
+        `text/html`). `d/07800.txt` (unused slot) returns 404. `d/03200.txt` is byte-identical to the local file, and
+        `daily/2026.txt` ends with `2026-12-07;V2uuI`.
 - [ ] **B2. Monthly refresh check.** On the next Lichess release (or a simulated one from a perturbed
       CSV), run the update and confirm churn is a few % of lines and history is a normal new commit.
 - [ ] **B3. Automation (required for dailies).** The tool writes `.github/workflows/update.yml` into `repository/`
