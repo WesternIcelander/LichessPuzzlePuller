@@ -995,5 +995,8 @@ its tests passing. The sections referenced hold the details.
       - `repository/`: `pull --ff-only` was already up to date at `735be58`. `java -jar … repository --no-push` (monthly):
         HEAD matched, early exit wrote `index.html` and `README.md` only and committed **`c44e319`** (`Update static files`,
         2 files, +4 −2). Not pushed; that's C2.
-- [ ] **C2. Publish the prefab link (needs your go-ahead).** Push `repository/` (a monthly run without `--no-push`, or
+- [x] **C2. Publish the prefab link (needs your go-ahead).** Push `repository/` (a monthly run without `--no-push`, or
       the tool's push), then confirm `https://westernicelander.github.io/ChessPuzzles/` shows the UdonChessBoard link.
+      - Done with the tool at `e7582e1` (no code change): `java -jar … repository` (monthly, with push). The HEAD check
+        matched `m.txt`'s source, so it wrote nothing and pushed ChessPuzzles **`c44e319`** (`Update static files`). Pages
+        build `built` for `c44e319`; `index.html` and `README.md` on Pages show the UdonChessBoard link.
