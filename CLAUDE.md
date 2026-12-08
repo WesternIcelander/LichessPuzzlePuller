@@ -1,6 +1,7 @@
 # LichessPuzzlePuller
 
-Java 25 / Maven tool that builds the static Lichess puzzle repository for a VRChat chess prefab.
+Java 25 / Maven tool that builds the static Lichess puzzle repository for the VRChat chess prefab
+[UdonChessBoard](https://github.com/WesternIcelander/UdonChessBoard).
 The design, decisions, and implementation checklist are in `PLAN.md`. Read it before working.
 
 ## Layout

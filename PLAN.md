@@ -1,7 +1,7 @@
 # LichessPuzzlePuller — Plan
 
-Build a static puzzle repository, hosted on GitHub Pages (`*.github.io`), that a VRChat chess
-prefab can fetch with `VRCStringDownloader` **without** the player enabling "Allow Untrusted URLs".
+Build a static puzzle repository, hosted on GitHub Pages (`*.github.io`), that the VRChat chess
+prefab [UdonChessBoard](https://github.com/WesternIcelander/UdonChessBoard) can fetch with `VRCStringDownloader` **without** the player enabling "Allow Untrusted URLs".
 
 This project (Java 25 / Maven) reads the Lichess puzzle DB, writes the static files into
 `repository/` (a separate git repo), and pushes them to GitHub.
@@ -210,6 +210,8 @@ In the CSV, `DailyDate` is an epoch-ms timestamp. From 2020-12-17 to 2026-12-01 
 The tool knows nothing about the GitHub user, repo name, or base URL. It takes one argument, the
 **repository directory** (`repository/`, a git checkout). It downloads the source data into that
 directory, writes the output there, then commits and pushes to whatever remote that checkout has. Only the Unity prefab knows the base URL. `index.html` uses relative links only.
+The one exception: `README.md` and `index.html` name and link the prefab, UdonChessBoard (its repo, not this one or
+ChessPuzzles, §9 step C1).
 
 ### 4.1 Quality: hard floor + ranking (no hand-tuned thresholds)
 
@@ -970,7 +972,7 @@ its tests passing. The sections referenced hold the details.
       - Fix in `931ee15`: the bot's commit email used user id 41898283. `github-actions[bot]` is **41898282**
         (`gh api users/github-actions%5Bbot%5D`). Pushed to ChessPuzzles by a local monthly run as `735be58`
         (`Update static files`). No bot commit had used the wrong id.
-- [ ] **C1. Name the prefab: UdonChessBoard.** The prefab this repository serves is
+- [x] **C1. Name the prefab: UdonChessBoard.** The prefab this repository serves is
       `https://github.com/WesternIcelander/UdonChessBoard`. Update the notes that say "a VRChat chess prefab" (or
       "the prefab") so they name and link it:
       - In this project: `CLAUDE.md` and `PLAN.md`'s intro (on `plan`), and the Javadoc that describes the tool or the
@@ -982,5 +984,16 @@ its tests passing. The sections referenced hold the details.
         daily commits), then a monthly run with `--no-push` (not offline: the HEAD check matches, so the early exit
         commits only the changed static files as `Update static files`). Check the diff is just `README.md` and
         `index.html`.
+      - Done in `e7582e1`: `Writer.indexHtml()` and `Writer.readme()` now say "Static chess puzzle data for the VRChat chess
+        prefab UdonChessBoard" with the name linked to `https://github.com/WesternIcelander/UdonChessBoard`. `Main` got a
+        class Javadoc naming and linking it; `Config`'s Javadoc names it as the data's consumer (and `slotLimit` "must match
+        the UdonChessBoard prefab"). `CLAUDE.md` and this plan's intro name and link it; §4 notes the exception to "no GitHub
+        user or repo in the Java code": the prefab's URL is the only one, and it's the consumer, not this repo or ChessPuzzles.
+      - Tests: `WriterTest.staticFilesUseRelativeLinksAndCreditLichess` now checks both files contain the prefab link (HTML
+        `<a href>` and Markdown `[UdonChessBoard](…)`), that `github` occurs exactly once in each (the link), and that neither
+        contains `ChessPuzzles`, `github.io` or `LichessPuzzlePuller`.
+      - `repository/`: `pull --ff-only` was already up to date at `735be58`. `java -jar … repository --no-push` (monthly):
+        HEAD matched, early exit wrote `index.html` and `README.md` only and committed **`c44e319`** (`Update static files`,
+        2 files, +4 −2). Not pushed; that's C2.
 - [ ] **C2. Publish the prefab link (needs your go-ahead).** Push `repository/` (a monthly run without `--no-push`, or
       the tool's push), then confirm `https://westernicelander.github.io/ChessPuzzles/` shows the UdonChessBoard link.
