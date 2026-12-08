@@ -967,4 +967,6 @@ its tests passing. The sections referenced hold the details.
         `m.txt`, no static files written, nothing to commit, push OK. Whole runs take about 1 min.
       - Open: neither run committed, so **a bot push and the Pages redeploy after it are not verified yet**; check them on the
         first real `Daily puzzle 2026-12-08` commit (`gh api repos/WesternIcelander/ChessPuzzles/pages/builds/latest`).
-
+      - Fix in `931ee15`: the bot's commit email used user id 41898283. `github-actions[bot]` is **41898282**
+        (`gh api users/github-actions%5Bbot%5D`). Pushed to ChessPuzzles by a local monthly run as `735be58`
+        (`Update static files`). No bot commit had used the wrong id.
