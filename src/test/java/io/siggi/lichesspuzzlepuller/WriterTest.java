@@ -210,7 +210,7 @@ class WriterTest {
         assertTrue(y.contains("sparse-checkout: daily\n"));
         assertTrue(y.contains("fetch-depth: 1\n"));
         assertTrue(y.contains("java-version: '25'"));
-        assertTrue(y.contains("41898283+github-actions[bot]@users.noreply.github.com"));
+        assertTrue(y.contains("41898282+github-actions[bot]@users.noreply.github.com"));
         assertTrue(y.contains("java -jar \"$jar\" site --daily\n"));
         assertTrue(y.contains("java -jar \"$jar\" site --keep-workflow\n"));
         // No secrets: only the workflow's own GITHUB_TOKEN, which actions/checkout uses implicitly.
