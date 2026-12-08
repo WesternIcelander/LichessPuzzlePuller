@@ -914,7 +914,7 @@ its tests passing. The sections referenced hold the details.
         `daily/2020.txt`, `daily/2026.txt` and `index.html` return 200 with no redirect (`text/plain`; `index.html` is
         `text/html`). `d/07800.txt` (unused slot) returns 404. `d/03200.txt` is byte-identical to the local file, and
         `daily/2026.txt` ends with `2026-12-07;V2uuI`.
-- [ ] **B2. Monthly refresh check.** On the next Lichess release (or a simulated one from a perturbed
+- [ ] **B2. Monthly refresh check.** **Deferred** until Lichess's January DB release (the run skips it). On the next Lichess release (or a simulated one from a perturbed
       CSV), run the update and confirm churn is a few % of lines and history is a normal new commit.
 - [x] **B3. Automation (required for dailies).** The tool writes `.github/workflows/update.yml` into `repository/`
       as one of its static files, so only the tool commits there. The workflow lives in **ChessPuzzles** itself, because GitHub
@@ -970,3 +970,17 @@ its tests passing. The sections referenced hold the details.
       - Fix in `931ee15`: the bot's commit email used user id 41898283. `github-actions[bot]` is **41898282**
         (`gh api users/github-actions%5Bbot%5D`). Pushed to ChessPuzzles by a local monthly run as `735be58`
         (`Update static files`). No bot commit had used the wrong id.
+- [ ] **C1. Name the prefab: UdonChessBoard.** The prefab this repository serves is
+      `https://github.com/WesternIcelander/UdonChessBoard`. Update the notes that say "a VRChat chess prefab" (or
+      "the prefab") so they name and link it:
+      - In this project: `CLAUDE.md` and `PLAN.md`'s intro (on `plan`), and the Javadoc that describes the tool or the
+        data's consumer (e.g. `Config`, `Main`) where it reads naturally. Plain "the prefab" later in a text can stay.
+      - In the built repository: the `README.md` and `index.html` templates in `Writer` (link it in both). This is a
+        deliberate exception to "the Java code names no GitHub user or repo" (B3): it names the consumer, not this
+        repo or ChessPuzzles; note that in the plan. Update the tests that check those static files.
+      - Regenerate `repository/` locally: first `git -C repository pull --ff-only` (the hourly Action may have pushed
+        daily commits), then a monthly run with `--no-push` (not offline: the HEAD check matches, so the early exit
+        commits only the changed static files as `Update static files`). Check the diff is just `README.md` and
+        `index.html`.
+- [ ] **C2. Publish the prefab link (needs your go-ahead).** Push `repository/` (a monthly run without `--no-push`, or
+      the tool's push), then confirm `https://westernicelander.github.io/ChessPuzzles/` shows the UdonChessBoard link.
