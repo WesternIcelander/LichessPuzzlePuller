@@ -127,7 +127,8 @@ fetches the next file (prefetched during play, so the 5 s rate limit never shows
 - The builder **shuffles** puzzles across a band's files (seeded, deterministic), so every file is an equal
   mix of the band's quality range and ratings. Monthly refreshes change files minimally (§4.2).
 
-Other files: `index.html` (human landing page + Lichess CC0 attribution), `.nojekyll`, `README.md`.
+Other files: `index.html` (human landing page + Lichess CC0 attribution), `.nojekyll`, `README.md`, and
+`.github/workflows/update.yml` (the scheduled GitHub Action, step B3; Pages doesn't serve it, `404`).
 
 ### Line format (one puzzle per line, `;`-separated, no quoting needed)
 
@@ -250,8 +251,9 @@ published puzzle lives. No separate state file can drift out of sync.
    - Flag `--offline` to use the local files without the HEAD request.
    - The source date that goes in `m.txt` (`source …`) is the full `Last-Modified` timestamp (UTC, to the second).
    - **Nothing new, nothing to do:** before reading the state or downloading, if HEAD's `Last-Modified` equals `m.txt`'s
-     `source` timestamp, the run stops (it only pushes, like any no-op), so a daily check costs one HEAD request even
-     without a local `.zst` (step A23).
+     `source` timestamp, the run stops, so a daily check costs one HEAD request even without a local `.zst` (step A23).
+     It still refreshes the static files (`index.html`, `README.md`, `.nojekyll`, the workflow) and commits them if they
+     changed (`Update static files`, `m.txt` untouched), then pushes like any no-op (step B3).
 2. **Bands are frozen once published.** Each band keeps its rating range and its slot list. New
    bands and new slots can be added, but existing ones aren't redrawn, since that would move everything.
 3. **For every published puzzle**, look it up in the new DB:
@@ -290,8 +292,8 @@ published puzzle lives. No separate state file can drift out of sync.
 **Expected churn per month:** a few % of lines (deleted puzzles, larger rating drift, refills),
 not a full rewrite. Repo growth stays modest even after years of monthly commits.
 
-**Cadence:** Lichess publishes the DB monthly. Run manually at first. A scheduled GitHub Action
-on this repo can run it later.
+**Cadence:** Lichess publishes the DB monthly. A scheduled GitHub Action in ChessPuzzles runs monthly mode once a day
+(`47 5 * * *` UTC) and daily mode hourly (`17 * * * *`), step B3.
 
 ## 5. The rating problem (decided: A)
 
@@ -914,7 +916,7 @@ its tests passing. The sections referenced hold the details.
         `daily/2026.txt` ends with `2026-12-07;V2uuI`.
 - [ ] **B2. Monthly refresh check.** On the next Lichess release (or a simulated one from a perturbed
       CSV), run the update and confirm churn is a few % of lines and history is a normal new commit.
-- [ ] **B3. Automation (required for dailies).** The tool writes `.github/workflows/update.yml` into `repository/`
+- [x] **B3. Automation (required for dailies).** The tool writes `.github/workflows/update.yml` into `repository/`
       as one of its static files, so only the tool commits there. The workflow lives in **ChessPuzzles** itself, because GitHub
       disables schedules in repos with no activity for 60 days, and the daily commits keep this one active. It checks out
       LichessPuzzlePuller (public) and builds the jar, then:
@@ -925,4 +927,44 @@ its tests passing. The sections referenced hold the details.
       - `permissions: contents: write`, pushing with `GITHUB_TOKEN`, with one run at a time (`concurrency`).
       Verify a manual `workflow_dispatch` run, and that Pages redeploys after the bot's push. The workflow file
       is served by Pages too, which is harmless.
+      - Done in `3c4fdfc`: the YAML is a jar resource (`io/siggi/lichesspuzzlepuller/update.yml`); `Writer.WORKFLOW`
+        (`.github/workflows/update.yml`) is one of the static files (`Writer.staticFiles`), byte-compared and written only if
+        it differs. No secrets; the tool's Java code still names no GitHub user or repo (the YAML checks out
+        `${{ github.repository_owner }}/LichessPuzzlePuller`, branch `main`).
+      - Monthly early exit (A23) now calls `Writer.writeStatic` (no `d/`, no `m.txt`) and commits only those paths as
+        `Update static files`, then pushes. `m.txt`'s `built` is **not** moved by such a commit (in a full run a static
+        change still moves it, as before). Daily mode is unchanged: it never writes static files.
+      - Deviation: new flag **`--keep-workflow`** (monthly mode only; an error with `--daily`): don't write the workflow
+        file even if it differs. The Action passes it, because GitHub rejects a `GITHUB_TOKEN` push that changes a file
+        under `.github/workflows/` (there is no `workflows: write` permission for it); otherwise a changed resource would
+        make every Action run fail, including a real monthly update. **So a workflow change goes out only by a local run**
+        (any monthly run without `--keep-workflow`, e.g. `java -jar … repository`; its early exit commits it).
+      - Workflow: `schedule` `17 * * * *` (daily) and `47 5 * * *` (monthly), plus `workflow_dispatch` with a `mode`
+        choice (default `daily`); the job's `MODE` comes from `inputs.mode` or `github.event.schedule`.
+        `permissions: contents: write`, `concurrency: {group: update, cancel-in-progress: false}`, timeout 60 min.
+        Daily mode: `actions/checkout@v7` into `site/` with `fetch-depth: 1`, `sparse-checkout: daily` (cone, so root files
+        come along, `d/` and `.github/` don't). Monthly: the full tree, `fetch-depth: 1`. Then the tool (`main`) into `tool/`
+        (`persist-credentials: false`), `actions/setup-java@v6` (temurin 25, maven cache), `mvn -B -q -DskipTests package`,
+        git identity `github-actions[bot]`, and `java -jar tool/target/LichessPuzzlePuller-*.jar site --daily` or
+        `… site --keep-workflow`. The checkout is on branch `main` with an upstream and the token persisted, so the
+        Publisher's plain `git push` works unchanged (also shallow).
+      - Tests: `WriterTest.workflowIsWrittenOnceAndRerunIsANoOp` (written once, rerun no-op with mtime kept, `writeWorkflow =
+        false` keeps a stale file, dry-run `writeStatic`), `WriterTest.workflowResourceLooksRight` (structural: top-level keys,
+        both crons, the schedule → mode expression, `contents: write`, concurrency, sparse checkout, no `secrets.`/`token:`,
+        no tabs, even indentation); `MonthlySkipTest`: early exit commits the 4 static files with `m.txt` unchanged and a rerun
+        is a no-op, only changed static files are refreshed (and `--keep-workflow` keeps the old workflow), a dry run writes
+        nothing, a push carries the workflow file; `DailyModeTest.worksInAShallowSparseCheckout` (a `--depth 1 --sparse` clone
+        with cone `daily`: only `daily/2026.txt` is committed and pushed, `d/` stays in the tree, status clean);
+        `OptionsTest.keepWorkflow`. Validator counts one more published file.
+      - Deployed: `java -jar … repository` (monthly, not offline, with push): HEAD matched, so it wrote only the workflow and
+        pushed ChessPuzzles commit **`c4363b6`** (`Update static files`, 1 file; the other static files were unchanged).
+        Pages rebuilt it (`built`). The workflow file itself returns `404` from Pages (not served), which is fine.
+      - Runs: `workflow_dispatch` `mode=daily`
+        ([47951765245](https://github.com/WesternIcelander/ChessPuzzles/actions/runs/47951765245)) succeeded: sparse
+        checkout (validated 7 daily files, 0 slot files), `V2uuI is already recorded on 2026-12-07 (Lichess hasn't rotated yet)`,
+        nothing to commit, push OK. `mode=monthly`
+        ([47951858740](https://github.com/WesternIcelander/ChessPuzzles/actions/runs/47951858740)) succeeded: same source as
+        `m.txt`, no static files written, nothing to commit, push OK. Whole runs take about 1 min.
+      - Open: neither run committed, so **a bot push and the Pages redeploy after it are not verified yet**; check them on the
+        first real `Daily puzzle 2026-12-08` commit (`gh api repos/WesternIcelander/ChessPuzzles/pages/builds/latest`).
 
