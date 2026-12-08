@@ -95,19 +95,52 @@ class MonthlySkipTest {
     @Test
     void sameTimestampStopsAfterHead() throws IOException {
         publish(Writer.sourceValue(lastModified), true);
+        String mtxt = Files.readString(dir.resolve("m.txt"));
         String before = head();
         assertFalse(run("--no-push"));
         assertEquals(List.of("HEAD"), requests);
         assertFalse(Files.exists(dir.resolve(SourceDownloader.FILE_NAME)));
-        assertEquals(before, head());
+        // §9 step B3: only the static files are written and committed; m.txt (and its `built`) stays as it was.
+        assertEquals(List.of(Publisher.STATIC_COMMIT_MESSAGE, "published"), git.run("log", "--format=%s").lines().toList());
+        assertEquals(before, git.run("rev-parse", "HEAD~1").strip());
+        assertEquals(List.of(".github/workflows/update.yml", ".nojekyll", "README.md", "index.html"),
+                git.run("diff", "--name-only", "HEAD~1", "HEAD").lines().sorted().toList());
+        assertEquals(Writer.workflow(), Files.readString(dir.resolve(Writer.WORKFLOW)));
+        assertEquals(mtxt, Files.readString(dir.resolve("m.txt")));
         assertEquals("", git.run("status", "--porcelain"));
+
+        // A rerun is a no-op: nothing written, nothing committed.
+        String after = head();
+        assertFalse(run("--no-push"));
+        assertEquals(after, head());
+        assertEquals("", git.run("status", "--porcelain"));
+    }
+
+    @Test
+    void sameTimestampRefreshesOnlyChangedStaticFiles() throws IOException {
+        publish(Writer.sourceValue(lastModified), true);
+        assertFalse(run("--no-push"));
+        Files.writeString(dir.resolve(Writer.README_MD), "edited by hand\n");
+        Files.writeString(dir.resolve(Writer.WORKFLOW), "old: workflow\n");
+        git.run("commit", "--quiet", "-am", "stale");
+        assertFalse(run("--no-push", "--keep-workflow"));
+        assertEquals(List.of(Writer.README_MD), git.run("diff", "--name-only", "HEAD~1", "HEAD").lines().toList());
+        assertEquals(Writer.readme(), Files.readString(dir.resolve(Writer.README_MD)));
+        assertEquals("old: workflow\n", Files.readString(dir.resolve(Writer.WORKFLOW)));
+        assertFalse(run("--no-push"));
+        assertEquals(List.of(Writer.WORKFLOW), git.run("diff", "--name-only", "HEAD~1", "HEAD").lines().toList());
+        assertEquals(Writer.workflow(), Files.readString(dir.resolve(Writer.WORKFLOW)));
     }
 
     @Test
     void sameTimestampDryRunAlsoStops() throws IOException {
         publish(Writer.sourceValue(lastModified), true);
+        String before = head();
         assertFalse(run("--no-push", "--dry-run"));
         assertEquals(List.of("HEAD"), requests);
+        assertEquals(before, head());
+        assertFalse(Files.exists(dir.resolve(Writer.WORKFLOW)));
+        assertEquals("", git.run("status", "--porcelain"));
     }
 
     @Test
@@ -119,6 +152,7 @@ class MonthlySkipTest {
         assertFalse(run());
         assertEquals(List.of("HEAD"), requests);
         assertEquals(head(), remote.run("rev-parse", "main").strip());
+        assertEquals(Writer.workflow(), remote.run("show", "main:" + Writer.WORKFLOW));
     }
 
     @Test

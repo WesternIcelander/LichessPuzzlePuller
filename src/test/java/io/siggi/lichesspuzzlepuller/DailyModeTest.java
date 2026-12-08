@@ -280,6 +280,45 @@ class DailyModeTest {
                 new Git(remote).run("rev-parse", "refs/heads/main").strip());
     }
 
+    /**
+     * §9 step B3: the GitHub Action runs daily mode in a shallow, sparse (cone: {@code daily}) clone, where d/ is
+     * in the index but skip-worktree. Only the daily file is committed; d/ stays in the pushed tree.
+     */
+    @Test
+    void worksInAShallowSparseCheckout() throws Exception {
+        Path remote = remoteDir.resolve("remote.git");
+        new Git(remoteDir).run("init", "--quiet", "--bare", "--initial-branch=main", remote.toString());
+        git.run("remote", "add", "origin", remote.toString());
+        Files.createDirectories(dir.resolve("d"));
+        Files.writeString(dir.resolve("d/00000.txt"), "#v1\n00008;8/8/8/8/8/8/8/K6k w - - 0 1;a1a2 h1h2;520;endgame\n");
+        publish(MANIFEST, Map.of(2026, List.of(line("2026-12-06", "prev1"))));
+        git.run("commit", "--quiet", "--allow-empty", "-m", "second");
+        git.run("push", "--quiet", "origin", "main");
+
+        Path clone = remoteDir.resolve("clone");
+        new Git(remoteDir).run("clone", "--quiet", "--depth", "1", "--sparse", remote.toUri().toString(), clone.toString());
+        Git sparse = new Git(clone);
+        sparse.run("sparse-checkout", "set", "--cone", "daily");
+        sparse.run("config", "user.name", "Test");
+        sparse.run("config", "user.email", "test@example.invalid");
+        sparse.run("config", "commit.gpgsign", "false");
+        sparse.run("config", "core.hooksPath", "/dev/null");
+        assertTrue(Files.exists(clone.resolve("m.txt")));
+        assertTrue(Files.exists(clone.resolve("daily/2026.txt")));
+        assertFalse(Files.exists(clone.resolve("d")));
+        assertEquals("true", sparse.run("rev-parse", "--is-shallow-repository").strip());
+
+        DailyMode.Result r = mode("2026-12-07T18:17:00Z").run(sparse, CONFIG, false, false);
+        assertNotNull(r.added());
+        assertEquals("origin/main", r.published().pushedTo());
+        Git bare = new Git(remote);
+        assertEquals(sparse.run("rev-parse", "HEAD").strip(), bare.run("rev-parse", "main").strip());
+        assertEquals("daily/2026.txt\n", bare.run("diff", "--name-only", "main~1", "main"));
+        assertEquals(Files.readString(dir.resolve("d/00000.txt")), bare.run("show", "main:d/00000.txt"));
+        assertEquals("", sparse.run("status", "--porcelain"));
+        assertFalse(Files.exists(clone.resolve("d")));
+    }
+
     // --- m.txt daily line ---
 
     @Test

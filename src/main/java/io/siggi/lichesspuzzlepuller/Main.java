@@ -65,8 +65,9 @@ public class Main {
 
     /**
      * Monthly mode. Returns {@code false} if it stopped early because {@code HEAD}'s {@code Last-Modified} equals
-     * {@code m.txt}'s {@code source} timestamp (§9 step A23): then nothing is downloaded, read or written, and only
-     * the push runs (unless {@code --no-push} or {@code --dry-run}), like any other no-op.
+     * {@code m.txt}'s {@code source} timestamp (§9 step A23): then nothing is downloaded or read, only the static
+     * files are refreshed ({@link Writer#writeStatic}) and committed if they changed (§9 step B3), and the push runs
+     * (unless {@code --no-push} or {@code --dry-run}), like any other no-op.
      */
     static boolean run(Options options, Config config, SourceDownloader downloader) throws IOException {
         Git git = new Git(options.repositoryDir());
@@ -86,12 +87,20 @@ public class Main {
             remote = downloader.head();
             if (built.isPresent() && built.get().equals(remote.lastModified().truncatedTo(ChronoUnit.SECONDS))) {
                 System.out.println("Source: " + remote.lastModified() + ", same as " + Manifest.FILE_NAME
-                        + "'s source; nothing to do");
+                        + "'s source; nothing to do but the static files");
+                // §9 step B3: the static files (index.html, README.md, .nojekyll, the workflow) are still refreshed,
+                // so a change to them goes out without waiting for a new DB. They don't need d/ or the CSV.
+                List<String> statics = Writer.writeStatic(options.repositoryDir(), !options.keepWorkflow(),
+                        options.dryRun());
+                System.out.println("Output: " + (options.dryRun() ? "would write " : "wrote ")
+                        + (statics.isEmpty() ? "no static files" : String.join(", ", statics)));
                 if (options.dryRun()) {
-                    System.out.println("Commit: dry run, nothing to commit");
+                    System.out.println("Commit: dry run, " + (statics.isEmpty() ? "nothing to commit"
+                            : "would commit \"" + Publisher.STATIC_COMMIT_MESSAGE + "\""
+                            + (options.noPush() ? "" : " and push")));
                 } else {
-                    Publisher.Result published = Publisher.publish(git, Publisher.commitMessage(remote.lastModified()),
-                            config.maxStagedFileSize(), options.noPush(), List.of());
+                    Publisher.Result published = Publisher.publish(git, Publisher.STATIC_COMMIT_MESSAGE,
+                            config.maxStagedFileSize(), options.noPush(), statics);
                     System.out.println("Commit: " + published.describe());
                 }
                 return false;
@@ -156,7 +165,8 @@ public class Main {
                 + " daily puzzles" + (daily.changed() ? "" : " (unchanged)"));
         // §4.2 step 6: write only what changed, delete retired slot files. --dry-run writes nothing.
         Writer.Result written = Writer.write(options.repositoryDir(), newState,
-                Writer.sourceValue(source.lastModified()), LocalDate.now(ZoneOffset.UTC), options.dryRun());
+                Writer.sourceValue(source.lastModified()), LocalDate.now(ZoneOffset.UTC), options.dryRun(),
+                !options.keepWorkflow());
         System.out.println("Output: " + written.describe());
         // §4.2 step 7: validate before committing; any failure aborts. --dry-run checks the plan in memory.
         Validator.Result valid = options.dryRun()

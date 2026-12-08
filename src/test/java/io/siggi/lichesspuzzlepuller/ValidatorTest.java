@@ -65,8 +65,8 @@ class ValidatorTest {
         Validator.Result r = Validator.validateRepo(git, Config.defaults());
         assertEquals(3, r.slotFiles());
         assertEquals(5, r.puzzles());
-        // 3 band files + theme slot + m.txt + index.html + README.md + .nojekyll + .gitignore
-        assertEquals(9, r.publishedFiles());
+        // 3 band files + theme slot + m.txt + index.html + README.md + .nojekyll + workflow + .gitignore
+        assertEquals(10, r.publishedFiles());
         assertTrue(r.publishedBytes() > 0);
         assertTrue(r.warnings().isEmpty());
     }
@@ -77,7 +77,7 @@ class ValidatorTest {
         writeThemeSlot();
         Files.write(dir.resolve("lichess_db_puzzle.csv"), new byte[2_000_000]);
         Validator.Result r = Validator.validateRepo(git, Config.defaults());
-        assertEquals(9, r.publishedFiles());
+        assertEquals(10, r.publishedFiles());
         assertTrue(r.publishedBytes() < 1_000_000);
     }
 

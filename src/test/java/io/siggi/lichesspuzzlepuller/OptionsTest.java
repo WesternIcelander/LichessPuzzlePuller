@@ -26,6 +26,13 @@ class OptionsTest {
     }
 
     @Test
+    void keepWorkflow() {
+        assertFalse(Options.parse("repo").keepWorkflow());
+        assertTrue(Options.parse("repo", "--keep-workflow").keepWorkflow());
+        assertThrows(IllegalArgumentException.class, () -> Options.parse("repo", "--daily", "--keep-workflow"));
+    }
+
+    @Test
     void allFlagsInAnyOrder() {
         Options o = Options.parse("--dry-run", "repo", "--no-push", "--offline");
         assertEquals(Path.of("repo"), o.repositoryDir());

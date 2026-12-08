@@ -44,7 +44,8 @@ class WriterTest {
     @Test
     void firstWriteWritesEverythingAndReadsBack() throws IOException {
         Writer.Result r = Writer.write(dir, sample(), SOURCE, DAY1, false);
-        assertEquals(List.of("d/00000.txt", "d/00001.txt", "d/00002.txt", "index.html", "README.md", ".nojekyll", "m.txt"),
+        assertEquals(List.of("d/00000.txt", "d/00001.txt", "d/00002.txt", "index.html", "README.md", ".nojekyll",
+                        ".github/workflows/update.yml", "m.txt"),
                 r.written());
         assertTrue(r.deleted().isEmpty());
         assertEquals(3, r.dataFilesWritten());
@@ -163,6 +164,63 @@ class WriterTest {
         assertTrue(html.contains("CC0") && html.contains("database.lichess.org"));
         assertTrue(Writer.readme().contains("CC0") && Writer.readme().contains("database.lichess.org"));
         assertFalse(Writer.readme().contains("github"));
+    }
+
+    /** §9 step B3: the workflow file is a static file, written once, then left alone (byte-compared). */
+    @Test
+    void workflowIsWrittenOnceAndRerunIsANoOp() throws IOException {
+        Writer.write(dir, sample(), SOURCE, DAY1, false);
+        Path wf = dir.resolve(Writer.WORKFLOW);
+        assertEquals(Writer.workflow(), Files.readString(wf));
+        Files.setLastModifiedTime(wf, FileTime.from(Instant.parse("2020-01-01T00:00:00Z")));
+        assertFalse(Writer.write(dir, RepoStateReader.read(dir, LIMIT), SOURCE, DAY2, false).changedAnything());
+        assertEquals(List.of(), Writer.writeStatic(dir, true, false));
+        assertEquals(Instant.parse("2020-01-01T00:00:00Z"), Files.getLastModifiedTime(wf).toInstant());
+
+        // Changed on disk: rewritten (and `built` moves), unless the workflow is kept.
+        Files.writeString(wf, "stale\n");
+        Writer.Result kept = Writer.write(dir, RepoStateReader.read(dir, LIMIT), SOURCE, DAY2, false, false);
+        assertFalse(kept.changedAnything());
+        assertEquals("stale\n", Files.readString(wf));
+        assertEquals(List.of(Writer.WORKFLOW), Writer.writeStatic(dir, true, true));
+        assertEquals("stale\n", Files.readString(wf));
+        Writer.Result r = Writer.write(dir, RepoStateReader.read(dir, LIMIT), SOURCE, DAY2, false);
+        assertEquals(List.of(Writer.WORKFLOW, "m.txt"), r.written());
+        assertEquals(Writer.workflow(), Files.readString(wf));
+    }
+
+    /** The workflow resource, checked structurally (no YAML parser): triggers, permissions, concurrency, both modes. */
+    @Test
+    void workflowResourceLooksRight() throws IOException {
+        String y = Writer.workflow();
+        assertFalse(y.contains("\t"), "YAML must not contain tabs");
+        assertTrue(y.endsWith("\n"));
+        List<String> lines = y.lines().toList();
+        // Top-level keys, in order.
+        assertEquals(List.of("name:", "on:", "permissions:", "concurrency:", "jobs:"),
+                lines.stream().filter(l -> !l.isEmpty() && !l.startsWith("#") && !l.startsWith(" "))
+                        .map(l -> l.substring(0, l.indexOf(':') + 1)).toList());
+        assertTrue(lines.contains("    - cron: '17 * * * *'   # daily mode"));
+        assertTrue(lines.contains("    - cron: '47 5 * * *'   # monthly mode"));
+        assertTrue(y.contains("github.event.schedule == '47 5 * * *' && 'monthly' || 'daily'"),
+                "the job must pick monthly mode by the monthly cron");
+        assertTrue(y.contains("  workflow_dispatch:\n    inputs:\n      mode:\n"));
+        assertTrue(y.contains("permissions:\n  contents: write\n"));
+        assertTrue(y.contains("concurrency:\n  group: update\n  cancel-in-progress: false\n"));
+        assertTrue(y.contains("sparse-checkout: daily\n"));
+        assertTrue(y.contains("fetch-depth: 1\n"));
+        assertTrue(y.contains("java-version: '25'"));
+        assertTrue(y.contains("41898283+github-actions[bot]@users.noreply.github.com"));
+        assertTrue(y.contains("java -jar \"$jar\" site --daily\n"));
+        assertTrue(y.contains("java -jar \"$jar\" site --keep-workflow\n"));
+        // No secrets: only the workflow's own GITHUB_TOKEN, which actions/checkout uses implicitly.
+        assertFalse(y.contains("secrets."));
+        assertFalse(y.toLowerCase(java.util.Locale.ROOT).contains("token:"));
+        // Indentation is in steps of two spaces.
+        for (String l : lines) {
+            int indent = l.length() - l.stripLeading().length();
+            assertEquals(0, indent % 2, l);
+        }
     }
 
     @Test

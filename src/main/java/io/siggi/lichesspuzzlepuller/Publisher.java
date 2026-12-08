@@ -16,6 +16,8 @@ import java.util.List;
 public final class Publisher {
     /** Prefix of the puzzle commit's message; the source month follows. */
     public static final String COMMIT_PREFIX = "Update puzzles from Lichess DB ";
+    /** Message of a commit that only refreshes the static files (monthly mode's early exit, §9 step B3). */
+    public static final String STATIC_COMMIT_MESSAGE = "Update static files";
 
     private Publisher() {
     }

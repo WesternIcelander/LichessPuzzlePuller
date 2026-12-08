@@ -25,7 +25,8 @@ import java.util.regex.Pattern;
 /**
  * Writes a planned state into the repository directory (PLAN.md §4.2 step 6, §9 step 10).
  * <ul>
- *   <li>Every band slot file, {@code m.txt}, {@code index.html}, {@code README.md} and {@code .nojekyll}
+ *   <li>Every band slot file, {@code m.txt}, {@code index.html}, {@code README.md}, {@code .nojekyll} and
+ *       {@link #WORKFLOW}
  *       are written <b>only if their bytes differ</b> from what is on disk, so git sees no diff for
  *       unchanged files.</li>
  *   <li>{@code d/NNNNN.txt} files whose slot the new manifest doesn't use (bands or other keys) are deleted.</li>
@@ -43,6 +44,9 @@ public final class Writer {
     public static final String INDEX_HTML = "index.html";
     public static final String README_MD = "README.md";
     public static final String NOJEKYLL = ".nojekyll";
+    /** The GitHub Actions workflow that runs this tool on a schedule (§9 step B3). Its text is a resource. */
+    public static final String WORKFLOW = ".github/workflows/update.yml";
+    private static final String WORKFLOW_RESOURCE = "update.yml";
     public static final String SOURCE_NAME = "lichess_db_puzzle";
     private static final Pattern SLOT_FILE = Pattern.compile("(\\d{5})\\.txt");
 
@@ -116,15 +120,22 @@ public final class Writer {
      */
     public static Result write(Path repoDir, RepoState state, String source, LocalDate today, boolean dryRun)
             throws IOException {
+        return write(repoDir, state, source, today, dryRun, true);
+    }
+
+    /**
+     * Like {@link #write(Path, RepoState, String, LocalDate, boolean)}; with {@code writeWorkflow = false},
+     * {@link #WORKFLOW} is left as it is (see {@link Options#keepWorkflow()}).
+     */
+    public static Result write(Path repoDir, RepoState state, String source, LocalDate today, boolean dryRun,
+                               boolean writeWorkflow) throws IOException {
         // Everything except m.txt, in a stable order: data files by slot, then the static files.
         Map<String, String> wanted = new LinkedHashMap<>();
         for (SlotFile f : state.files().values()) wanted.put(SlotFile.fileName(f.slot()), f.format());
         for (DailyFile f : state.daily().values()) {
             if (!f.lines().isEmpty()) wanted.put(DailyFile.fileName(f.year()), f.format());
         }
-        wanted.put(INDEX_HTML, indexHtml());
-        wanted.put(README_MD, readme());
-        wanted.put(NOJEKYLL, "");
+        wanted.putAll(staticFiles(writeWorkflow));
 
         List<String> written = new ArrayList<>();
         for (Map.Entry<String, String> e : wanted.entrySet()) {
@@ -184,6 +195,42 @@ public final class Writer {
         List<String> report = new ArrayList<>(written);
         if (writeManifest) report.add(Manifest.FILE_NAME);
         return new Result(manifest, report, deleted, dryRun);
+    }
+
+    /**
+     * The static files ({@code index.html}, {@code README.md}, {@code .nojekyll} and, if {@code withWorkflow},
+     * {@link #WORKFLOW}), by path, in a stable order. None of them depends on the data.
+     */
+    static Map<String, String> staticFiles(boolean withWorkflow) throws IOException {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put(INDEX_HTML, indexHtml());
+        files.put(README_MD, readme());
+        files.put(NOJEKYLL, "");
+        if (withWorkflow) files.put(WORKFLOW, workflow());
+        return files;
+    }
+
+    /**
+     * Writes only the static files ({@link #staticFiles(boolean)}) that differ from the disk, and returns their paths.
+     * Monthly mode's early exit (§9 step A23) uses this, so a change to them goes out without a new Lichess DB. It
+     * doesn't read or write {@code m.txt} or any data file. With {@code dryRun}, it only reports.
+     */
+    public static List<String> writeStatic(Path repoDir, boolean withWorkflow, boolean dryRun) throws IOException {
+        Map<String, String> files = staticFiles(withWorkflow);
+        List<String> written = new ArrayList<>();
+        for (Map.Entry<String, String> e : files.entrySet()) {
+            if (differs(repoDir.resolve(e.getKey()), e.getValue())) written.add(e.getKey());
+        }
+        if (!dryRun) for (String rel : written) atomicWrite(repoDir.resolve(rel), files.get(rel));
+        return written;
+    }
+
+    /** The workflow file's text (resource {@code update.yml} next to this class). Contains no secrets. */
+    static String workflow() throws IOException {
+        try (var in = Writer.class.getResourceAsStream(WORKFLOW_RESOURCE)) {
+            if (in == null) throw new IOException("missing resource " + WORKFLOW_RESOURCE);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     private static boolean differs(Path file, String content) throws IOException {

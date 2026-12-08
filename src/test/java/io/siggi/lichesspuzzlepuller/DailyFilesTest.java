@@ -254,7 +254,7 @@ class DailyFilesTest {
         Validator.Result r = Validator.validateRepo(git, Config.defaults());
         assertEquals(2, r.dailyFiles());
         assertEquals(5, r.dailyPuzzles());
-        assertEquals(11, r.publishedFiles()); // the 9 of ValidatorTest.validRepoPasses + 2 daily files
+        assertEquals(12, r.publishedFiles()); // the 10 of ValidatorTest.validRepoPasses + 2 daily files
         assertTrue(r.describe().contains("2 daily files, 5 daily puzzles"), r.describe());
     }
 
