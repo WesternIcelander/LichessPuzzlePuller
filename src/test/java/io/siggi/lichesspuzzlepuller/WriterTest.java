@@ -155,15 +155,23 @@ class WriterTest {
         assertEquals(next.files(), RepoStateReader.read(dir, LIMIT).files());
     }
 
+    private static final String PREFAB = "https://github.com/WesternIcelander/UdonChessBoard";
+
     @Test
     void staticFilesUseRelativeLinksAndCreditLichess() {
         String html = Writer.indexHtml();
         assertTrue(html.contains("href=\"m.txt\""));
         assertTrue(html.contains("href=\"README.md\""));
-        assertFalse(html.contains("github"), "no repo name or base URL");
         assertTrue(html.contains("CC0") && html.contains("database.lichess.org"));
         assertTrue(Writer.readme().contains("CC0") && Writer.readme().contains("database.lichess.org"));
-        assertFalse(Writer.readme().contains("github"));
+        // Both name and link the consumer (§9 step C1), but never this repo's own name or base URL.
+        assertTrue(html.contains("<a href=\"" + PREFAB + "\">UdonChessBoard</a>"));
+        assertTrue(Writer.readme().contains("[UdonChessBoard](" + PREFAB + ")"));
+        for (String text : List.of(html, Writer.readme())) {
+            assertFalse(text.contains("ChessPuzzles") || text.contains("github.io") || text.contains("LichessPuzzlePuller"),
+                    "no repo name or base URL");
+            assertEquals(1, text.split("github", -1).length - 1, "github appears only in the prefab link");
+        }
     }
 
     /** §9 step B3: the workflow file is a static file, written once, then left alone (byte-compared). */

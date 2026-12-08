@@ -7,10 +7,11 @@ import java.util.List;
  * {@link #defaults()} gives values that should just work.
  * <p>
  * Deliberately contains no GitHub user, repo name, or base URL: the tool only knows the
- * repository directory it is given on the command line.
+ * repository directory it is given on the command line. The data's consumer is the VRChat chess prefab
+ * <a href="https://github.com/WesternIcelander/UdonChessBoard">UdonChessBoard</a>.
  *
  * @param slotLimit              number of data slots {@code d/00000.txt … d/(slotLimit-1).txt};
- *                               must match the prefab
+ *                               must match the UdonChessBoard prefab
  * @param publishedSizeBudget    abort if the published files exceed this many bytes
  * @param packedSizeWarning      warn when the repo's packed git size passes this many bytes
  * @param maxStagedFileSize      refuse to stage any file larger than this many bytes

@@ -9,6 +9,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Builds the static Lichess puzzle repository (see PLAN.md) read by the VRChat chess prefab
+ * <a href="https://github.com/WesternIcelander/UdonChessBoard">UdonChessBoard</a>.
+ */
 public class Main {
     public static void main(String[] args) {
         Options options;
